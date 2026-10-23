@@ -18,7 +18,8 @@
     <title>HC-Community</title>
 
     <link rel="stylesheet" href="style.css">
-    </head>
+    <link rel="stylesheet" href="admin-panel.css">
+</head>
 
 <body data-hc-theme="apple">
 <!-- =========================================================
@@ -724,6 +725,8 @@
             ✦
         </button>
 
+        <button class="rail-button mobile-settings-button" id="mobileSettingsButton" type="button" title="Settings" aria-label="Settings">⚙</button>
+
     </aside>
 
 
@@ -918,6 +921,7 @@
 
             <button
                 id="settingsButton"
+                aria-label="Settings"
                 type="button"
                 title="Settings"
             >
@@ -1608,6 +1612,8 @@
                 </button>
             </div>
 
+            <button class="secondary-app-btn settings-full-button" id="openAdminPanel" type="button">Admin Control Panel</button>
+
             <button
                 class="secondary-app-btn settings-full-button"
                 id="resetPreferencesButton"
@@ -1751,6 +1757,8 @@
 </aside>
 <script src="app.js"></script>
 <script type="module" src="firebase-auth.js"></script>
+<script type="module" src="admin-panel.js"></script>
+<script type="module" src="reports.js"></script>
 
 </body>
 </html>

@@ -7499,3 +7499,31 @@ body[data-hc-theme="apple"] .sidebar-secondary-link.hc-liquid-current {
     box-shadow: 0 4px 24px #0003;
 }
 .entry-status p { margin-bottom: .75rem; }
+
+/* Admin panel: isolated styles preserve the existing site layout and themes. */
+.hc-admin { width: min(1100px, 96vw); max-height: 92vh; overflow: auto; margin: auto; padding: 24px; border: 1px solid #a8a8b0; border-radius: 18px; background: #f7f8fc; color: #17213a; }
+.hc-admin::backdrop { background: rgb(0 0 0 / 55%); }
+.hc-admin header, .hc-admin nav, .hc-admin-scope, #adminAccountActions { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.hc-admin header { justify-content: space-between; }
+.hc-admin h2, .hc-admin h3, .hc-admin h4 { color: inherit; margin: 12px 0; }
+.hc-admin p { margin: 10px 0; color: inherit; }
+.hc-admin label { display: grid; gap: 5px; margin: 10px 0; }
+.hc-admin input, .hc-admin select, .hc-admin textarea { max-width: 100%; padding: 9px; border: 1px solid #787f90; border-radius: 7px; color: #17213a; background: white; font: inherit; }
+.hc-admin textarea { min-height: 70px; }
+.hc-admin button { padding: 9px 13px; margin: 4px; border: 1px solid #68738a; border-radius: 8px; background: white; color: #17213a; cursor: pointer; font: inherit; }
+.hc-admin button:disabled { opacity: .45; cursor: not-allowed; }
+.hc-admin :focus-visible { outline: 3px solid #226be5; outline-offset: 2px; }
+.hc-admin [hidden] { display: none !important; }
+.hc-admin-permission { position: sticky; top: 0; z-index: 1; padding: 12px; border: 2px solid #294a86; background: #e8f0ff; font-weight: 700; }
+.hc-admin pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; padding: 10px; background: #edf0f6; }
+.hc-admin article { padding: 12px; border: 1px solid #b5bdcc; margin: 12px 0; border-radius: 8px; }
+#adminConfirm { margin: auto; width: min(560px, 92vw); padding: 24px; color: #17213a; background: white; border-radius: 12px; }
+#adminConfirm::backdrop { background: rgb(0 0 0 / 60%); }
+#adminStatus { min-height: 24px; }
+.hc-profile-photo { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+
+/* Keep Settings and account controls reachable when the full sidebar is hidden. */
+.mobile-settings-button { display: none; }
+@media (max-width: 720px) {
+    .community-rail .mobile-settings-button { display: grid; place-items: center; margin-top: auto; }
+}

@@ -1,0 +1,3 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const {isLocalDemo}=require('../local-runtime');
+const local={FUNCTIONS_EMULATOR:'true',GCLOUD_PROJECT:'demo-hc-admin',FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099',FIRESTORE_EMULATOR_HOST:'127.0.0.1:8080'};
+test('local App Check bypass requires demo project and both loopback emulators',()=>{assert.equal(isLocalDemo(local),true);for(const change of [{FUNCTIONS_EMULATOR:'false'},{GCLOUD_PROJECT:'hc-community-c3e04'},{FIREBASE_AUTH_EMULATOR_HOST:'example.com:9099'},{FIRESTORE_EMULATOR_HOST:'127.0.0.1.attacker.test:8080'},{FIRESTORE_EMULATOR_HOST:''}])assert.equal(isLocalDemo({...local,...change}),false);assert.equal(isLocalDemo({}),false);});

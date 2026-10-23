@@ -1,0 +1,40 @@
+'use strict';
+const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
+const {spawn,execFile}=require('node:child_process');
+const {existsSync}=require('node:fs');
+const {promisify}=require('node:util');
+const path=require('node:path');
+const {chromium}=require('playwright');
+const {initializeApp,deleteApp}=require('firebase-admin/app');
+const {getFirestore}=require('firebase-admin/firestore');
+const verifiedExec=promisify(execFile),root=path.join(__dirname,'../..'),sdkCache=new Map();
+if(process.env.GCLOUD_PROJECT!=='demo-hc-admin'||!process.env.FIREBASE_AUTH_EMULATOR_HOST||!process.env.FIRESTORE_EMULATOR_HOST)throw new Error('Browser integration is restricted to local demo emulators');
+let server,browser,app,db;
+before(async()=>{
+ await verifiedExec(process.execPath,[path.join(root,'dev/seed.cjs')],{env:process.env});
+ server=spawn(process.execPath,[path.join(root,'dev/server.cjs'),'--emulators'],{env:{...process.env,HC_DEV_PORT:'8012'},stdio:['ignore','pipe','pipe']});
+ await new Promise((resolve,reject)=>{server.stdout.once('data',resolve);server.once('error',reject);server.once('exit',code=>reject(new Error(`Static demo server exited: ${code}`)));});
+ const proxyUrl=process.env.HTTPS_PROXY||process.env.HTTP_PROXY;
+ browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),headless:true,args:['--no-sandbox'],...(proxyUrl?{proxy:{server:new URL(proxyUrl).origin,bypass:'127.0.0.1,localhost'}}:{})});
+ app=initializeApp({projectId:'demo-hc-admin'},'browser-integration');db=getFirestore(app);await db.doc('posts/demo-post').update({pinned:false,locked:false,deleted:false});
+});
+after(async()=>{await browser?.close();server?.kill('SIGTERM');if(app)await deleteApp(app);});
+async function pageFor(email,mobile=false){
+ const context=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1360,height:900}});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().includes('hc-community-c3e04'))errors.push('Unexpected production project request');});
+ // Chromium does not inherit this cloud machine's proxy CA. Relay only SDK modules
+ // through curl's verified system trust store; TLS/certificate checks stay enabled.
+ await page.route('https://www.gstatic.com/firebasejs/**',async route=>{const url=route.request().url();if(!/^https:\/\/www\.gstatic\.com\/firebasejs\/[\w./-]+$/.test(url)){await route.abort();return;}if(!sdkCache.has(url))sdkCache.set(url,verifiedExec('curl',['-fsS','--max-time','30',url],{encoding:'buffer',maxBuffer:10000000}).then(r=>r.stdout));try{await route.fulfill({status:200,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:await sdkCache.get(url)});}catch{await route.abort();}});
+ await page.goto('http://127.0.0.1:8012',{waitUntil:'networkidle'});await page.locator('#openLoginButton').click();await page.locator('#authEmail').fill(email);await page.locator('#authPassword').fill('LocalDemo-2026!');await page.locator('#authSubmitButton').click();await page.locator('#mainApp').waitFor({state:'visible'});return{page,context,errors};
+}
+async function panel(page){await page.locator('#settingsButton:visible, #mobileSettingsButton:visible').first().click();await page.locator('#openAdminPanel').click();}
+async function scope(page,type,community='math',channel='general'){
+ await page.locator('#adminScopeForm [name=type]').selectOption(type);
+ if(type!=='global')await page.locator('#adminScopeForm [name=communityId]').fill(community);
+ if(type==='channel')await page.locator('#adminScopeForm [name=channelId]').fill(channel);
+ await page.locator('#adminScopeForm button').click();await page.waitForFunction(()=>!document.getElementById('adminPermission').textContent.includes('No permissions'));
+}
+async function confirm(page,reason){await page.locator('#adminConfirm').waitFor({state:'visible'});await page.locator('#adminConfirm [name=reason]').fill(reason);await page.locator('#adminConfirm [value=confirm]').click();await page.waitForFunction(()=>document.getElementById('adminPanel').getAttribute('aria-busy')!=='true');}
+test('desktop developer can review accounts, update a profile, pin/lock content and inspect scoped audit',async()=>{const f=await pageFor('developer@hc.test');try{const p=f.page;await panel(p);await scope(p,'global');await p.locator('#adminSearch [name=query]').fill('other');await p.locator('#adminSearch button').click();await p.locator('#adminUsers button').first().click();await p.waitForFunction(()=>document.getElementById('adminDetails').textContent.includes('demo-other'));await p.locator('#adminProfile [name=displayName]').fill('Other Member Updated');await p.locator('#adminProfile button').click();await confirm(p,'Browser integration profile correction');assert.equal((await db.doc('users/demo-other').get()).data().realName,'Other Member Updated');await p.locator('#adminPanel').screenshot({path:'/tmp/hc-admin-accounts.png'});await scope(p,'channel');await p.getByRole('tab',{name:'Moderation',exact:true}).click();await p.locator('#adminLoadPosts').click();await p.locator('#adminPosts').getByRole('button',{name:'Pin',exact:true}).first().click();await confirm(p,'Browser integration pin review');assert.equal((await db.doc('posts/demo-post').get()).data().pinned,true);await p.locator('#adminPosts').getByRole('button',{name:'Lock',exact:true}).first().click();await confirm(p,'Browser integration lock review');assert.equal((await db.doc('posts/demo-post').get()).data().locked,true);await p.getByRole('tab',{name:'Audit',exact:true}).click();await p.locator('#adminLoadAudit').click();await p.waitForFunction(()=>document.getElementById('adminAudit').textContent.includes('Browser integration lock review'));assert.deepEqual(f.errors,[]);}finally{await db.doc('users/demo-other').update({realName:'Other Member'});await f.context.close();}});
+test('channel moderator UI and actual callable reject role assignment and sibling-channel actions',async()=>{const f=await pageFor('moderator@hc.test');try{const p=f.page;await panel(p);await scope(p,'channel');assert.equal(await p.locator('#adminTabDirectory').isDisabled(),true);assert.equal(await p.locator('#adminRoleForm [name=target]').isDisabled(),true);const errors=await p.evaluate(async()=>{const denied=[];for(const data of [{action:'setRole',scope:{type:'channel',communityId:'math',channelId:'general'},target:'demo-member'},{action:'pinPost',scope:{type:'channel',communityId:'math',channelId:'homework'},payload:{postId:'demo-post',enabled:true}}]){try{await window.HCAdmin.request({...data,reason:'Illegal scope attempt',requestId:crypto.randomUUID()});denied.push('allowed');}catch(e){denied.push(e.code);}}return denied;});assert.deepEqual(errors,['functions/permission-denied','functions/permission-denied']);assert.deepEqual(f.errors,[]);}finally{await f.context.close();}});
+test('mobile member can submit a scoped report but cannot access administrative actions',async()=>{const f=await pageFor('member@hc.test',true);try{const p=f.page;await p.locator('.post-card').getByRole('button',{name:'Report',exact:true}).first().click();await p.locator('#reportForm [name=reason]').fill('Browser integration member report');await p.locator('#reportForm [type=submit]').click();await p.waitForFunction(()=>document.getElementById('reportStatus').textContent.includes('Report sent'));const reports=await db.collection('reports').where('reason','==','Browser integration member report').get();assert.ok(reports.size>0);await p.locator('#cancelReport').click();await panel(p);await scope(p,'channel');assert.equal(await p.locator('#adminRoleForm [name=target]').isDisabled(),true);assert.equal(await p.locator('#adminTabDirectory').isDisabled(),true);const fits=await p.locator('#adminPanel').evaluate(el=>el.scrollWidth<=el.clientWidth+1);assert.equal(fits,true);await p.locator('#adminPanel').screenshot({path:'/tmp/hc-admin-mobile.png'});assert.deepEqual(f.errors,[]);}finally{await f.context.close();}});

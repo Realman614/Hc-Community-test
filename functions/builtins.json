@@ -1,0 +1,56 @@
+{
+  "basketball": [
+    "general",
+    "games",
+    "training",
+    "highlights"
+  ],
+  "fencing": [
+    "general",
+    "training",
+    "competitions",
+    "equipment"
+  ],
+  "football": [
+    "general",
+    "matches",
+    "training",
+    "teams"
+  ],
+  "math": [
+    "general",
+    "homework",
+    "resources",
+    "competitions"
+  ],
+  "science": [
+    "general",
+    "experiments",
+    "help",
+    "resources"
+  ],
+  "coding": [
+    "general",
+    "projects",
+    "help",
+    "resources"
+  ],
+  "art": [
+    "general",
+    "showcase",
+    "feedback",
+    "resources"
+  ],
+  "music": [
+    "general",
+    "performances",
+    "practice",
+    "share"
+  ],
+  "photography": [
+    "general",
+    "showcase",
+    "tips",
+    "challenges"
+  ]
+}

@@ -2839,8 +2839,8 @@ function renderCommunityPosts() {
             )
             .sort(
                 (a, b) =>
-                    b.timestamp -
-                    a.timestamp
+                    Number(b.pinned) - Number(a.pinned) ||
+                    b.timestamp - a.timestamp
             );
 
 
@@ -2951,7 +2951,7 @@ function createPostElement(
         );
 
     meta.textContent =
-        `${formatTime(post.timestamp)} · #${post.channelId}`;
+        `${post.pinned ? "Pinned · " : ""}${post.locked ? "Locked · " : ""}${formatTime(post.timestamp)} · #${post.channelId}`;
 
 
     authorInfo.appendChild(
@@ -3087,6 +3087,16 @@ function createPostElement(
         replyButton
     );
 
+    if (window.HCFirebaseData?.reportsEnabled?.()) {
+        const reportButton = document.createElement("button");
+        reportButton.type = "button";
+        reportButton.className = "post-action-button";
+        reportButton.textContent = "Report";
+        reportButton.addEventListener("click", () => window.dispatchEvent(new CustomEvent("hc-report-requested", {detail:{postId:post.id,communityId:post.communityId,channelId:post.channelId}})));
+        actions.appendChild(reportButton);
+    }
+
+
 
     if (
         post.authorId &&
@@ -3200,6 +3210,16 @@ function createPostElement(
                 replyContent
             );
 
+            if (window.HCFirebaseData?.reportsEnabled?.()) {
+                const reportReplyButton = document.createElement("button");
+                reportReplyButton.type = "button";
+                reportReplyButton.className = "post-action-button";
+                reportReplyButton.textContent = "Report reply";
+                reportReplyButton.addEventListener("click", () => window.dispatchEvent(new CustomEvent("hc-report-requested", {detail:{postId:post.id,replyId:reply.id,communityId:post.communityId,channelId:post.channelId}})));
+                replyItem.appendChild(reportReplyButton);
+            }
+
+
             if (
                 window.HCFirebaseData?.isDeveloperUid?.(
                     reply.authorId
@@ -3281,8 +3301,8 @@ function createPostElement(
     replyInput.maxLength =
         300;
 
-    replyInput.placeholder =
-        "Write a reply...";
+    replyInput.disabled = post.locked === true;
+    replyInput.placeholder = post.locked ? "This thread is locked" : "Write a reply...";
 
 
     const sendReply =
@@ -3293,8 +3313,8 @@ function createPostElement(
     sendReply.type =
         "button";
 
-    sendReply.textContent =
-        "Reply";
+    sendReply.textContent = "Reply";
+    sendReply.disabled = post.locked === true;
 
 
     const submitReply =
@@ -3754,8 +3774,8 @@ function renderHome() {
             )
             .sort(
                 (a, b) =>
-                    b.timestamp -
-                    a.timestamp
+                    Number(b.pinned) - Number(a.pinned) ||
+                    b.timestamp - a.timestamp
             )
             .slice(
                 0,
@@ -4542,7 +4562,6 @@ function updateDeveloperUI(
 ) {
 
     const isDeveloper =
-        profile?.role === "developer" &&
         window.HCFirebaseData?.isDeveloper?.() === true;
 
     developerSettingsSection?.classList.toggle(
@@ -4578,6 +4597,20 @@ function updateDeveloperUI(
         sidebarUserAvatar.textContent =
             Array.from(avatarSource.trim())[0]?.toUpperCase() ||
             "Y";
+        if (profile?.photoURL) {
+            try {
+                const url = new URL(profile.photoURL);
+                if (url.protocol === "https:" && !url.username && !url.password) {
+                    const photo = document.createElement("img");
+                    photo.src = url.href;
+                    photo.alt = "Profile picture";
+                    photo.referrerPolicy = "no-referrer";
+                    photo.className = "hc-profile-photo";
+                    photo.addEventListener("error", () => { sidebarUserAvatar.textContent = Array.from(avatarSource.trim())[0]?.toUpperCase() || "Y"; }, {once:true});
+                    sidebarUserAvatar.replaceChildren(photo);
+                }
+            } catch (_) { /* Keep the existing initials avatar. */ }
+        }
     }
 }
 
@@ -5213,3 +5246,10 @@ window.addEventListener(
 document.getElementById("retryEntryButton")?.addEventListener("click", () => {
     window.dispatchEvent(new Event("hc-retry-entry"));
 });
+
+// Admin modules reuse the existing community model and refresh pipeline.
+window.HCCommunityCatalog = () => communities.map(c => ({id:c.id,name:c.name,channels:c.channels}));
+window.addEventListener("hc-admin-context", () => updateDeveloperUI(window.HCFirebaseData?.getCurrentProfile?.()));
+window.addEventListener("hc-admin-updated", () => { refreshSharedData().catch(error => console.error("Could not refresh after moderation", error)); });
+
+document.getElementById("mobileSettingsButton")?.addEventListener("click", openSettingsModal);

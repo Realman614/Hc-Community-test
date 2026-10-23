@@ -1,0 +1,189 @@
+rules_version = '2';
+// UNDEPLOYED candidate derived from the published rules supplied by the owner.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && (!exists(/databases/$(database)/documents/accountStatus/$(request.auth.uid))
+          || (get(/databases/$(database)/documents/accountStatus/$(request.auth.uid)).data.get('suspended', false) == false
+            && (!(get(/databases/$(database)/documents/accountStatus/$(request.auth.uid)).data.keys().hasAny(['revokedAfter']))
+              || request.auth.token.auth_time * 1000 > get(/databases/$(database)/documents/accountStatus/$(request.auth.uid)).data.revokedAfter.toMillis())));
+    }
+    function profile() { return verified() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function builtIn(c) { return c in ['basketball','fencing','football','math','science','coding','art','music','photography']; }
+    function communityExists(c) { return builtIn(c) || exists(/databases/$(database)/documents/communities/$(c)); }
+    function unrestricted(c) {
+      return !exists(/databases/$(database)/documents/communities/$(c)/restrictions/$(request.auth.uid))
+        || get(/databases/$(database)/documents/communities/$(c)/restrictions/$(request.auth.uid)).data.get('banned',false) == false;
+    }
+    function member(c) { return profile() && unrestricted(c) && exists(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(c)); }
+    function notMuted(path) { return !exists(path) || get(path).data.get('mutedUntil',timestamp.value(0)) <= request.time; }
+    function canPost(c,ch) {
+      return member(c)
+        && notMuted(/databases/$(database)/documents/communities/$(c)/restrictions/$(request.auth.uid))
+        && notMuted(/databases/$(database)/documents/communities/$(c)/channelRoles/$(ch)/restrictions/$(request.auth.uid));
+    }
+    function validChannelId(c,ch) {
+      let defaults = {
+        'basketball':['general','games','training','highlights'],
+        'fencing':['general','training','competitions','equipment'],
+        'football':['general','matches','training','teams'],
+        'math':['general','homework','resources','competitions'],
+        'science':['general','experiments','help','resources'],
+        'coding':['general','projects','help','resources'],
+        'art':['general','showcase','feedback','resources'],
+        'music':['general','performances','practice','share'],
+        'photography':['general','showcase','tips','challenges']
+      };
+      return exists(/databases/$(database)/documents/channelCatalog/$(c))
+        ? ch in get(/databases/$(database)/documents/channelCatalog/$(c)).data.ids
+        : (builtIn(c) ? ch in defaults[c] :
+          (exists(/databases/$(database)/documents/communities/$(c))
+            && ch in [get(/databases/$(database)/documents/communities/$(c)).data.channels[0].id,
+                      get(/databases/$(database)/documents/communities/$(c)).data.channels[1].id,
+                      get(/databases/$(database)/documents/communities/$(c)).data.channels[2].id]));
+    }
+    function category(c) { return c in ['SPORTS','ACADEMIC','TECHNOLOGY','CREATIVE','OTHER']; }
+    function channel(c) {
+      return c is map && c.keys().hasAll(['id','name','description']) && c.keys().hasOnly(['id','name','description'])
+        && c.id is string && c.id.size() >= 1 && c.id.size() <= 30 && c.id.matches('[^/]+') && c.id != '.' && c.id != '..'
+        && c.name is string && c.name.size() >= 1 && c.name.size() <= 30
+        && c.description is string && c.description.size() >= 1 && c.description.size() <= 120;
+    }
+    function community(d) {
+      return d.name is string && d.name.size() >= 2 && d.name.size() <= 30
+        && d.icon is string && d.icon.size() >= 1 && d.icon.size() <= 8
+        && d.category is string && category(d.category)
+        && d.description is string && d.description.size() >= 1 && d.description.size() <= 180
+        && d.channels is list && d.channels.size() == 3
+        && channel(d.channels[0]) && channel(d.channels[1]) && channel(d.channels[2])
+        && d.channels[0].id != d.channels[1].id && d.channels[1].id != d.channels[2].id && d.channels[0].id != d.channels[2].id
+        && d.ownerId is string;
+    }
+    function post(d) {
+      return d.keys().hasAll(['communityId','channelId','authorId','authorName','authorUsername','avatar','content','createdAt','deleted'])
+        && d.keys().hasOnly(['communityId','channelId','authorId','authorName','authorUsername','avatar','content','createdAt','deleted'])
+        && d.communityId is string && d.channelId is string && d.channelId.size() >= 1 && d.channelId.size() <= 30
+        && d.authorId == request.auth.uid && d.authorName is string && d.authorName.size() >= 2 && d.authorName.size() <= 50
+        && d.authorUsername is string && d.authorUsername.size() >= 1 && d.authorUsername.size() <= 32
+        && d.avatar is string && d.avatar.size() >= 1 && d.avatar.size() <= 4
+        && d.content is string && d.content.size() >= 1 && d.content.size() <= 1000
+        && d.createdAt == request.time && d.deleted == false;
+    }
+    match /users/{u} {
+      allow get: if verified() && request.auth.uid == u;
+      allow list: if false;
+      allow create: if verified() && request.auth.uid == u
+        && request.resource.data.keys().hasAll(['uid','email','realName','username','usernameNormalized','grade','className','role','createdAt'])
+        && request.resource.data.keys().hasOnly(['uid','email','realName','username','usernameNormalized','grade','className','role','createdAt'])
+        && request.resource.data.uid == u && request.resource.data.email == request.auth.token.email
+        && request.resource.data.realName is string && request.resource.data.realName.size() >= 2 && request.resource.data.realName.size() <= 50
+        && request.resource.data.username is string && request.resource.data.username.size() >= 1 && request.resource.data.username.size() <= 32
+        && request.resource.data.usernameNormalized is string && request.resource.data.usernameNormalized.size() >= 1 && request.resource.data.usernameNormalized.size() <= 32
+        && request.resource.data.grade in ['6','7','8','9','10','11','12']
+        && request.resource.data.className is string && request.resource.data.className.size() >= 1 && request.resource.data.className.size() <= 30
+        && request.resource.data.role == 'student' && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameNormalized))
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameNormalized)).data.uid == u
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameNormalized)).data.username == request.resource.data.username;
+      allow update, delete: if false;
+      match /memberships/{c} {
+        allow read: if verified() && request.auth.uid == u;
+        allow create: if profile() && request.auth.uid == u && unrestricted(c)
+          && request.resource.data.keys().hasAll(['communityId','role','joinedAt']) && request.resource.data.keys().hasOnly(['communityId','role','joinedAt'])
+          && request.resource.data.communityId == c && request.resource.data.role in ['member','owner'] && request.resource.data.joinedAt == request.time
+          && existsAfter(/databases/$(database)/documents/communityStats/$(c))
+          && ((!exists(/databases/$(database)/documents/communityStats/$(c)) && getAfter(/databases/$(database)/documents/communityStats/$(c)).data.memberCount == 1)
+            || (exists(/databases/$(database)/documents/communityStats/$(c)) && getAfter(/databases/$(database)/documents/communityStats/$(c)).data.memberCount == get(/databases/$(database)/documents/communityStats/$(c)).data.memberCount + 1))
+          && (builtIn(c) || existsAfter(/databases/$(database)/documents/communities/$(c)))
+          && (request.resource.data.role == 'member' || (!builtIn(c) && getAfter(/databases/$(database)/documents/communities/$(c)).data.ownerId == u));
+        allow update: if false;
+        allow delete: if profile() && request.auth.uid == u && resource.data.communityId == c && resource.data.role == 'member'
+          && exists(/databases/$(database)/documents/communityStats/$(c)) && existsAfter(/databases/$(database)/documents/communityStats/$(c))
+          && getAfter(/databases/$(database)/documents/communityStats/$(c)).data.memberCount == get(/databases/$(database)/documents/communityStats/$(c)).data.memberCount - 1;
+      }
+    }
+    match /usernames/{name} {
+      allow get: if verified(); allow list: if false;
+      allow create: if verified()
+        && request.resource.data.keys().hasAll(['uid','username','usernameNormalized','createdAt']) && request.resource.data.keys().hasOnly(['uid','username','usernameNormalized','createdAt'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.username is string && request.resource.data.username.size() >= 1 && request.resource.data.username.size() <= 32
+        && request.resource.data.usernameNormalized == name && name.size() >= 1 && name.size() <= 32
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameNormalized == name
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == request.resource.data.username;
+      allow update, delete: if false;
+    }
+    match /communities/{c} {
+      allow read: if profile();
+      allow create: if profile()
+        && request.resource.data.keys().hasAll(['name','icon','category','description','channels','ownerId','createdAt','updatedAt'])
+        && request.resource.data.keys().hasOnly(['name','icon','category','description','channels','ownerId','createdAt','updatedAt'])
+        && community(request.resource.data) && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time && !builtIn(c)
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(c))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(c)).data.role == 'owner'
+        && existsAfter(/databases/$(database)/documents/communityStats/$(c)) && getAfter(/databases/$(database)/documents/communityStats/$(c)).data.memberCount == 1;
+      // Channel changes use the audited backend so the trusted channel catalog stays in sync.
+      allow update, delete: if false;
+    }
+    match /communityStats/{c} {
+      allow read: if profile();
+      allow create: if profile() && unrestricted(c)
+        && request.resource.data.keys().hasAll(['memberCount','updatedAt']) && request.resource.data.keys().hasOnly(['memberCount','updatedAt'])
+        && request.resource.data.memberCount == 1 && request.resource.data.updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(c))
+        && (builtIn(c) || existsAfter(/databases/$(database)/documents/communities/$(c)));
+      allow update: if profile()
+        && request.resource.data.keys().hasOnly(['memberCount','updatedAt']) && request.resource.data.memberCount is int && request.resource.data.memberCount >= 0
+        && request.resource.data.updatedAt == request.time && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount','updatedAt'])
+        && ((request.resource.data.memberCount == resource.data.memberCount + 1
+            && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(c)) && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(c)))
+          || (request.resource.data.memberCount == resource.data.memberCount - 1
+            && exists(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(c)) && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(c))));
+      allow delete: if false;
+    }
+    match /posts/{p} {
+      // Preserve the existing shared feed. Community bans block participation, not all public school-feed reads.
+      allow read: if profile();
+      allow create: if profile() && post(request.resource.data) && communityExists(request.resource.data.communityId)
+        && validChannelId(request.resource.data.communityId,request.resource.data.channelId)
+        && canPost(request.resource.data.communityId,request.resource.data.channelId)
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.realName == request.resource.data.authorName
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == request.resource.data.authorUsername;
+      allow update: if profile() && resource.data.authorId == request.auth.uid && resource.data.deleted == false
+        && request.resource.data.deleted == true && request.resource.data.deletedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted','deletedAt']);
+      allow delete: if false;
+      match /likes/{u} {
+        allow read: if profile();
+        allow create: if profile() && request.auth.uid == u
+          && request.resource.data.keys().hasAll(['uid','createdAt']) && request.resource.data.keys().hasOnly(['uid','createdAt'])
+          && request.resource.data.uid == u && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/posts/$(p)) && get(/databases/$(database)/documents/posts/$(p)).data.deleted == false
+          && member(get(/databases/$(database)/documents/posts/$(p)).data.communityId);
+        allow update: if false;
+        allow delete: if profile() && request.auth.uid == u && resource.data.uid == u;
+      }
+      match /replies/{r} {
+        allow read: if profile();
+        allow create: if profile()
+          && request.resource.data.keys().hasAll(['authorId','authorName','authorUsername','content','createdAt'])
+          && request.resource.data.keys().hasOnly(['authorId','authorName','authorUsername','content','createdAt'])
+          && request.resource.data.authorId == request.auth.uid && request.resource.data.authorName is string && request.resource.data.authorName.size() >= 2 && request.resource.data.authorName.size() <= 50
+          && request.resource.data.authorUsername is string && request.resource.data.authorUsername.size() >= 1 && request.resource.data.authorUsername.size() <= 32
+          && request.resource.data.content is string && request.resource.data.content.size() >= 1 && request.resource.data.content.size() <= 300
+          && request.resource.data.createdAt == request.time && exists(/databases/$(database)/documents/posts/$(p))
+          && get(/databases/$(database)/documents/posts/$(p)).data.deleted == false && get(/databases/$(database)/documents/posts/$(p)).data.get('locked',false) == false
+          && validChannelId(get(/databases/$(database)/documents/posts/$(p)).data.communityId,get(/databases/$(database)/documents/posts/$(p)).data.channelId)
+          && canPost(get(/databases/$(database)/documents/posts/$(p)).data.communityId,get(/databases/$(database)/documents/posts/$(p)).data.channelId)
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.realName == request.resource.data.authorName
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == request.resource.data.authorUsername;
+        allow update, delete: if false;
+      }
+    }
+    // Admin SDK only, including for developers. No client may write roles or audit records.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

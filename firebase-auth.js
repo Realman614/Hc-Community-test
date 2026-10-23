@@ -1,6 +1,9 @@
+import { firebaseConfig } from "./firebase-config.js";
+import { adminConfig } from "./admin-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import {
     getAuth,
+    connectAuthEmulator,
     createUserWithEmailAndPassword,
     signInWithEmailAndPassword,
     sendEmailVerification,
@@ -11,29 +14,26 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import {
     getFirestore,
+    connectFirestoreEmulator,
     collection,
     doc,
     getDoc,
     getDocs,
-    updateDoc,
-    deleteDoc,
     writeBatch,
     runTransaction,
     serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-const firebaseConfig = {
-    apiKey: "AIzaSyDf7_iseJvU9Y2gcmivPL4NwsJFp0QLSZI",
-    authDomain: "hc-community-c3e04.firebaseapp.com",
-    projectId: "hc-community-c3e04",
-    storageBucket: "hc-community-c3e04.firebasestorage.app",
-    messagingSenderId: "1035690775399",
-    appId: "1:1035690775399:web:039e06b22688b534a95c2"
-};
+
 
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
+if (adminConfig.emulator) {
+    if (!["localhost", "127.0.0.1"].includes(location.hostname) || !firebaseConfig.projectId.startsWith("demo-")) throw new Error("Emulator mode requires a loopback page and demo Firebase project.");
+    connectAuthEmulator(auth, "http://127.0.0.1:9099", {disableWarnings:true});
+    connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}
 
 const DEVELOPER_UID = "QTTZIpXc36Pdc6Tf5urjHcD84dV2";
 
@@ -197,21 +197,8 @@ async function getCurrentProfile(user) {
     const snapshot = await getDoc(userRef);
     if (!snapshot.exists()) return null;
 
-    let profile = snapshot.data();
-
-    // This one verified Firebase UID is the HC-Community developer account.
-    // The matching Firestore rule only allows this exact UID to promote its
-    // own existing role from student -> developer. No other account can do it.
-    if (isDeveloperIdentity(user) && profile.role !== "developer") {
-        try {
-            await updateDoc(userRef, { role: "developer" });
-            profile = { ...profile, role: "developer" };
-        } catch (error) {
-            console.warn("Developer role promotion is waiting for the updated Firestore rules.", error);
-        }
-    }
-
-    return profile;
+    // Profile labels never grant authority; role assignments are server-owned.
+    return snapshot.data();
 }
 
 async function enterAuthenticatedApp(user, profile) {
@@ -507,7 +494,12 @@ async function getCommunityState(defaultCommunities) {
         isBuiltIn: true
     }));
 
-    const custom = communitySnapshot.docs.map(snapshot => {
+    const overrides = new Map(communitySnapshot.docs.filter(s => BUILT_IN_COMMUNITY_IDS.has(s.id)).map(s => [s.id, s.data()]));
+    for (const community of builtIn) {
+        const override = overrides.get(community.id);
+        if (override) for (const field of ["name", "description", "channels"]) if (override[field]) community[field] = override[field];
+    }
+    const custom = communitySnapshot.docs.filter(snapshot => !BUILT_IN_COMMUNITY_IDS.has(snapshot.id)).map(snapshot => {
         const data = snapshot.data();
         return {
             id: snapshot.id,
@@ -680,6 +672,7 @@ async function getPostState() {
             ]);
 
             const replies = repliesSnapshot.docs
+                .filter(replySnapshot => replySnapshot.data().deleted !== true)
                 .map(replySnapshot => {
                     const reply = replySnapshot.data();
                     return {
@@ -697,6 +690,8 @@ async function getPostState() {
                 id: snapshot.id,
                 communityId: data.communityId,
                 channelId: data.channelId,
+                pinned: data.pinned === true,
+                locked: data.locked === true,
                 authorId: data.authorId,
                 author: data.authorName,
                 authorUsername: data.authorUsername || "",
@@ -710,7 +705,7 @@ async function getPostState() {
         })
     );
 
-    return posts.sort((a, b) => b.timestamp - a.timestamp);
+    return posts.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.timestamp - a.timestamp);
 }
 
 async function createPostInFirestore(input) {
@@ -783,33 +778,65 @@ async function addReplyInFirestore(postId, contentInput) {
 }
 
 async function deleteReplyInFirestore(postId, replyId) {
-    const user = requireVerifiedUser();
-    if (!isDeveloperIdentity(user)) {
-        throw new Error("Developer access is required to remove another user's reply.");
-    }
-
-    const replyRef = doc(db, "posts", postId, "replies", replyId);
-    await deleteDoc(replyRef);
+    requireVerifiedUser();
+    return moderateFromLegacyUI("deleteReply", postId, replyId);
 }
 
 async function deletePostInFirestore(postId) {
     const user = requireVerifiedUser();
     const postRef = doc(db, "posts", postId);
+    const currentPost = await getDoc(postRef);
+    if (currentPost.exists() && currentPost.data().authorId !== user.uid) return moderateFromLegacyUI("deletePost", postId);
 
     await runTransaction(db, async transaction => {
         const postSnapshot = await transaction.get(postRef);
         if (!postSnapshot.exists()) return;
 
         const data = postSnapshot.data();
-        if (data.authorId !== user.uid && !isDeveloperIdentity(user)) {
-            throw new Error("You can only delete your own posts.");
-        }
+        if (data.authorId !== user.uid) throw new Error("Use the Admin Control Panel to moderate another user's post.");
 
         transaction.update(postRef, {
             deleted: true,
             deletedAt: serverTimestamp()
         });
     });
+}
+
+let trustedAdminContext = null;
+let adminTransport = null;
+window.HCAdmin = {
+    async request(data) {
+        const requestingUid = requireVerifiedUser().uid;
+        if (!adminConfig.enabled) throw new Error("Admin backend is not enabled yet. Deployment and rules approval are required.");
+        if (!adminTransport) adminTransport = (async () => {
+            const { getFunctions, httpsCallable, connectFunctionsEmulator } = await import("https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js");
+            if (adminConfig.emulator) {
+                if (!["localhost", "127.0.0.1"].includes(location.hostname) || !firebaseConfig.projectId.startsWith("demo-")) throw new Error("Admin emulators require a loopback page and a demo Firebase project.");
+            } else {
+                if (!adminConfig.recaptchaSiteKey) throw new Error("Admin App Check site key is not configured.");
+                const { initializeAppCheck, ReCaptchaV3Provider } = await import("https://www.gstatic.com/firebasejs/12.19.0/firebase-app-check.js");
+                initializeAppCheck(firebaseApp, { provider: new ReCaptchaV3Provider(adminConfig.recaptchaSiteKey), isTokenAutoRefreshEnabled: true });
+            }
+            const functions = getFunctions(firebaseApp, adminConfig.region);
+            if (adminConfig.emulator) connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+            return httpsCallable(functions, "adminPanel");
+        })().catch(error => { adminTransport = null; throw error; });
+        const result = await (await adminTransport)(data);
+        if (auth.currentUser?.uid !== requestingUid) throw new Error("Account changed while the request was running. Sign in again.");
+        if (data.action === "context" && data.scope.type === "global") {
+            trustedAdminContext = result.data;
+            window.dispatchEvent(new CustomEvent("hc-admin-context", { detail: result.data }));
+        }
+        return result.data;
+    }
+};
+async function moderateFromLegacyUI(action, postId, replyId) {
+    const post = await getDoc(doc(db, "posts", postId));
+    if (!post.exists()) throw new Error("Post no longer exists.");
+    const { communityId, channelId } = post.data();
+    const reason = window.prompt(`${action} — COMMUNITY: ${communityId} / CHANNEL: ${channelId}. Enter a moderation reason (3–500 characters):`);
+    if (!reason || !window.confirm(`${action} in ${communityId} / ${channelId}? This action is audited.`)) return;
+    return window.HCAdmin.request({ action, scope: { type: "channel", communityId, channelId }, payload: { postId, ...(replyId ? {replyId} : {}) }, reason, requestId: crypto.randomUUID() });
 }
 
 window.HCFirebaseData = {
@@ -825,7 +852,8 @@ window.HCFirebaseData = {
     deletePost: deletePostInFirestore,
     getCurrentProfile: () => currentProfile,
     getCurrentUserId: () => auth.currentUser?.uid || null,
-    isDeveloper: () => isDeveloperIdentity() && currentProfile?.role === "developer",
+    reportsEnabled: () => adminConfig.enabled && !!auth.currentUser?.emailVerified,
+    isDeveloper: () => isDeveloperIdentity() || trustedAdminContext?.developer === true,
     isDeveloperUid: uid => uid === DEVELOPER_UID
 };
 
@@ -840,6 +868,8 @@ window.addEventListener("hc-retry-entry", async () => {
 onAuthStateChanged(auth, async user => {
     appEnteredForCurrentSession = false;
     currentProfile = null;
+    trustedAdminContext = null;
+    window.dispatchEvent(new Event("hc-auth-changed"));
 
     if (!user) return;
 

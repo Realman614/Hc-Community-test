@@ -1,0 +1,7 @@
+{
+  "indexes": [
+    {"collectionGroup":"adminAudit","queryScope":"COLLECTION","fields":[{"fieldPath":"communityId","order":"ASCENDING"},{"fieldPath":"timestamp","order":"DESCENDING"},{"fieldPath":"__name__","order":"DESCENDING"}]},
+    {"collectionGroup":"adminAudit","queryScope":"COLLECTION","fields":[{"fieldPath":"scopeKey","order":"ASCENDING"},{"fieldPath":"timestamp","order":"DESCENDING"},{"fieldPath":"__name__","order":"DESCENDING"}]}
+  ],
+  "fieldOverrides": []
+}
