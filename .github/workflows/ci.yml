@@ -31,6 +31,7 @@ jobs:
         working-directory: functions
         run: |
           npm audit fix || true
+          npm audit fix --omit=dev || true
           echo "Latest registry versions for affected direct dependencies:"
           npm view firebase version
           npm view firebase-tools version
