@@ -103,6 +103,7 @@ body.about-page[data-hc-theme] .about-footer { color:var(--muted); border-color:
 
 
 /* Role badges: clear, compact identity labels, never used as a source of permission. */
+.inline-developer-badge { margin-top:0; }
 .hc-author-line { display:flex; align-items:center; flex-wrap:wrap; gap:5px; min-width:0; }
 .hc-author-badges { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; min-width:0; }
 .hc-role-badge {
