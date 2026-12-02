@@ -20,6 +20,7 @@ import {
     getDoc,
     getDocs,
     writeBatch,
+    setDoc,
     runTransaction,
     serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
@@ -190,6 +191,26 @@ function isDeveloperIdentity(user = auth.currentUser) {
     return Boolean(user?.emailVerified && user.uid === DEVELOPER_UID);
 }
 
+async function ensurePublicProfile(user, profile) {
+    if (!user?.uid || !profile) return;
+    const displayName = String(profile.realName || profile.displayName || "").trim().slice(0,50);
+    const username = String(profile.username || "").trim().slice(0,32);
+    if (displayName.length < 2 || !username) return;
+    const publicRef = doc(db, "publicProfiles", user.uid);
+    const snapshot = await getDoc(publicRef);
+    const previous = snapshot.exists() ? snapshot.data() : {};
+    const photoURL = typeof profile.photoURL === "string" ? profile.photoURL : "";
+    if (!snapshot.exists() || previous.displayName !== displayName || previous.username !== username || previous.photoURL !== photoURL) {
+        await setDoc(publicRef, {
+            uid: user.uid,
+            displayName,
+            username,
+            photoURL,
+            updatedAt: serverTimestamp()
+        }, { merge: true });
+    }
+}
+
 async function getCurrentProfile(user) {
     if (!user?.emailVerified) return null;
 
@@ -198,13 +219,26 @@ async function getCurrentProfile(user) {
     if (!snapshot.exists()) return null;
 
     // Profile labels never grant authority; role assignments are server-owned.
-    return snapshot.data();
+    const profile = snapshot.data();
+    try {
+        await ensurePublicProfile(user, profile);
+    } catch (error) {
+        // Public profile sync is best-effort until the separate safe-profile rules are deployed.
+        console.warn("Public profile sync is unavailable:", error);
+    }
+    return profile;
 }
 
 async function enterAuthenticatedApp(user, profile) {
     if (!user?.emailVerified || appEnteredForCurrentSession) return;
     appEnteredForCurrentSession = true;
     currentProfile = profile;
+    try {
+        await ensurePublicProfile(user, profile);
+    } catch (error) {
+        // Never block sign-in because the optional public profile mirror is not deployed yet.
+        console.warn("Public profile sync is unavailable:", error);
+    }
     closeAuth();
     profileModal?.classList.add("hidden");
     updateAccountUI(user, profile);
@@ -845,17 +879,22 @@ async function getPublicProfile(uid) {
     const cached = publicProfileCache.get(uid);
     if (cached && cached.expiresAt > Date.now()) return cached.value;
     try {
+        const snapshot = await getDoc(doc(db, "publicProfiles", uid));
         let profile;
-        if (auth.currentUser?.uid === uid && currentProfile) {
-            profile = currentProfile;
-        } else {
-            const snapshot = await getDoc(doc(db, "users", uid));
-            if (!snapshot.exists()) return null;
+        if (snapshot.exists()) {
             profile = snapshot.data();
+        } else if (auth.currentUser?.uid === uid && currentProfile) {
+            profile = {
+                displayName: currentProfile.realName || currentProfile.displayName || "",
+                username: currentProfile.username || "",
+                photoURL: currentProfile.photoURL || ""
+            };
+        } else {
+            return null;
         }
         const safeProfile = {
             uid,
-            displayName: String(profile.realName || profile.displayName || ""),
+            displayName: String(profile.displayName || ""),
             username: String(profile.username || ""),
             photoURL: typeof profile.photoURL === "string" ? profile.photoURL : "",
             isDeveloper: uid === DEVELOPER_UID
