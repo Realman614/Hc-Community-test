@@ -19,11 +19,12 @@
     <link
         rel="stylesheet"
         href="style.css"
+    <link rel="stylesheet" href="site-theme.css">
     >
     </head>
 
 
-<body class="about-page" data-hc-theme="apple">
+<body class="about-page" data-hc-theme="standard">
     <!-- =====================================================
          NAVIGATION
     ====================================================== -->
@@ -418,15 +419,13 @@
             );
 
             const savedTheme =
-                savedPreferences.theme === "default"
-                    ? "apple"
-                    : savedPreferences.theme;
+                ["default", "apple"].includes(savedPreferences.theme) ? "standard" : savedPreferences.theme;
 
-            if (["apple", "midnight", "soft"].includes(savedTheme)) {
+            if (["standard", "midnight", "soft"].includes(savedTheme)) {
                 document.body.dataset.hcTheme = savedTheme;
             }
         } catch (error) {
-            document.body.dataset.hcTheme = "apple";
+            document.body.dataset.hcTheme = "standard";
         }
 
         const aboutBackButton =
