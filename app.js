@@ -2883,6 +2883,123 @@ function renderCommunityPosts() {
    CREATE POST ELEMENT
 ========================================================= */
 
+function makeProfileRoleBadge(label, type) {
+    const badge = document.createElement("span");
+    badge.className = "hc-role-badge hc-role-badge--" + type;
+    badge.textContent = label;
+    badge.setAttribute("aria-label", label);
+    return badge;
+}
+
+function openPublicProfile(uid, communityId = "", communityName = "") {
+    const modal = document.getElementById("publicProfileModal");
+    const name = document.getElementById("publicProfileName");
+    const username = document.getElementById("publicProfileUsername");
+    const avatar = document.getElementById("publicProfileAvatar");
+    const badges = document.getElementById("publicProfileBadges");
+    const context = document.getElementById("publicProfileContext");
+    if (!modal || !uid) return;
+    modal.classList.remove("hidden");
+    name.textContent = "Loading profile…";
+    username.textContent = "";
+    avatar.replaceChildren();
+    avatar.textContent = "HC";
+    badges.replaceChildren();
+    context.textContent = communityName ? "Viewing in " + communityName : "HC-Community member";
+
+    const load = window.HCFirebaseData?.getPublicProfile?.(uid);
+    if (!load?.then) {
+        name.textContent = "Profile unavailable";
+        context.textContent = "Sign in to view community profiles.";
+        return;
+    }
+    load.then(profile => {
+        if (!profile || !modal.isConnected || modal.classList.contains("hidden")) return;
+        const displayName = profile.displayName || profile.username || "Community member";
+        name.textContent = displayName;
+        username.textContent = profile.username ? "@" + profile.username : "HC-Community member";
+        avatar.replaceChildren();
+        avatar.textContent = Array.from(displayName.trim())[0]?.toUpperCase() || "H";
+
+        if (profile.photoURL) {
+            try {
+                const url = new URL(profile.photoURL);
+                if (url.protocol === "https:") {
+                    const image = document.createElement("img");
+                    image.src = url.href;
+                    image.alt = "";
+                    image.loading = "lazy";
+                    image.referrerPolicy = "no-referrer";
+                    avatar.textContent = "";
+                    avatar.appendChild(image);
+                }
+            } catch (_) {}
+        }
+
+        if (profile.isDeveloper || window.HCFirebaseData?.isDeveloperUid?.(uid)) {
+            badges.appendChild(makeProfileRoleBadge("DEV", "dev"));
+            name.classList.add("hc-profile-name--dev");
+        } else {
+            name.classList.remove("hc-profile-name--dev");
+        }
+        if (communityId) {
+            window.HCFirebaseData?.getCommunityModeratorRole?.(uid, communityId).then(isModerator => {
+                if (!isModerator || !modal.isConnected || modal.classList.contains("hidden")) return;
+                badges.appendChild(makeProfileRoleBadge("MOD · " + (communityName || communityId).toUpperCase(), "mod"));
+                name.classList.add("hc-profile-name--mod");
+                context.textContent = "Moderator of " + (communityName || communityId) + " — all channels";
+            });
+        }
+    }).catch(() => {
+        if (modal.isConnected) name.textContent = "Profile could not be loaded";
+    });
+}
+
+function attachProfileTrigger(element, uid, communityId, communityName) {
+    if (!element || !uid) return;
+    element.classList.add("hc-profile-trigger");
+    element.tabIndex = 0;
+    element.setAttribute("role", "button");
+    element.setAttribute("aria-label", "View profile");
+    const open = () => openPublicProfile(uid, communityId, communityName);
+    element.addEventListener("click", open);
+    element.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            open();
+        }
+    });
+}
+
+function hydratePostAvatar(avatar, uid) {
+    const load = window.HCFirebaseData?.getPublicProfile?.(uid);
+    if (!load?.then) return;
+    load.then(profile => {
+        if (!profile?.photoURL || !avatar.isConnected) return;
+        try {
+            const url = new URL(profile.photoURL);
+            if (url.protocol !== "https:") return;
+            const image = document.createElement("img");
+            image.src = url.href;
+            image.alt = "";
+            image.loading = "lazy";
+            image.referrerPolicy = "no-referrer";
+            avatar.textContent = "";
+            avatar.appendChild(image);
+        } catch (_) {}
+    });
+}
+
+document.getElementById("closePublicProfileButton")?.addEventListener("click", () => {
+    document.getElementById("publicProfileModal")?.classList.add("hidden");
+});
+document.getElementById("publicProfileModal")?.addEventListener("click", event => {
+    if (event.target.id === "publicProfileModal") event.currentTarget.classList.add("hidden");
+});
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape") document.getElementById("publicProfileModal")?.classList.add("hidden");
+});
+
 function createPostElement(
     post,
     showCommunityChip = false
@@ -2922,9 +3039,9 @@ function createPostElement(
 
     avatar.textContent =
         post.avatar ||
-        post.author
-            .charAt(0)
-            .toUpperCase();
+        (post.author || "?").charAt(0).toUpperCase();
+    attachProfileTrigger(avatar, post.authorId, post.communityId, community?.name || post.communityId || "");
+    hydratePostAvatar(avatar, post.authorId);
 
 
     const authorInfo =
@@ -2939,6 +3056,7 @@ function createPostElement(
     const author =
         document.createElement("strong");
     author.textContent = post.author || "Member";
+    attachProfileTrigger(author, post.authorId, post.communityId, community?.name || post.communityId || "");
 
     const roleBadges = document.createElement("span");
     roleBadges.className = "hc-author-badges";
@@ -2962,6 +3080,7 @@ function createPostElement(
         developerBadge.className = "developer-badge inline-developer-badge hc-role-badge hc-role-badge--dev";
         developerBadge.textContent = "DEV";
         developerBadge.title = "HC-Community Developer";
+        author.classList.add("hc-author-name--dev");
         roleBadges.appendChild(developerBadge);
     }
     if (post.authorId && post.communityId) {
@@ -2971,6 +3090,7 @@ function createPostElement(
             moderatorBadge.className = "hc-role-badge hc-role-badge--mod";
             moderatorBadge.textContent = "MOD · " + (community?.name || post.communityId).toUpperCase();
             moderatorBadge.title = "Moderator of " + (community?.name || post.communityId) + " — all channels";
+            author.classList.add("hc-author-name--mod");
             roleBadges.appendChild(moderatorBadge);
         });
     }
@@ -3163,6 +3283,7 @@ function createPostElement(
 
             const replyAuthor = document.createElement("strong");
             replyAuthor.textContent = reply.author || "Member";
+            attachProfileTrigger(replyAuthor, reply.authorId, post.communityId, community?.name || post.communityId || "");
             const replyBadges = document.createElement("span");
             replyBadges.className = "hc-author-badges";
             const replyAuthorLine = document.createElement("div");
@@ -3197,6 +3318,7 @@ function createPostElement(
                 developerBadge.className = "hc-role-badge hc-role-badge--dev";
                 developerBadge.textContent = "DEV";
                 developerBadge.title = "HC-Community Developer";
+                replyAuthor.classList.add("hc-author-name--dev");
                 replyBadges.appendChild(developerBadge);
             }
             if (reply.authorId && post.communityId) {
@@ -3206,6 +3328,7 @@ function createPostElement(
                     moderatorBadge.className = "hc-role-badge hc-role-badge--mod";
                     moderatorBadge.textContent = "MOD · " + (getCommunity(post.communityId)?.name || post.communityId).toUpperCase();
                     moderatorBadge.title = "Moderator of " + (getCommunity(post.communityId)?.name || post.communityId) + " — all channels";
+                    replyAuthor.classList.add("hc-author-name--mod");
                     replyBadges.appendChild(moderatorBadge);
                 });
             }
