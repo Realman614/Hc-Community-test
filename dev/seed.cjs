@@ -18,7 +18,7 @@ async function seed(){
  }
  if(!(await db.doc('posts/demo-post').get()).exists){
   batch.set(db.doc('communities/math/adminRoles/demo-leader'),{role:'leader',manageModerators:true,assignedBy:ROOT_UID,assignedAt:FieldValue.serverTimestamp()});
-  batch.set(db.doc('communities/math/channelRoles/general/members/demo-moderator'),{role:'moderator',assignedBy:ROOT_UID,assignedAt:FieldValue.serverTimestamp()});
+  batch.set(db.doc('communities/math/moderators/demo-moderator'),{role:'moderator',assignedBy:ROOT_UID,assignedAt:FieldValue.serverTimestamp()});
   batch.set(db.doc('communityStats/math'),{memberCount:accounts.length,updatedAt:FieldValue.serverTimestamp()});
   batch.set(db.doc('posts/demo-post'),{communityId:'math',channelId:'general',authorId:'demo-member',authorName:'Member',authorUsername:'member',avatar:'M',content:'Local demo discussion. Try pinning, locking, reporting or moderation here.',createdAt:FieldValue.serverTimestamp(),deleted:false});
   batch.set(db.doc('posts/demo-post/replies/demo-reply'),{authorId:'demo-other',authorName:'Other Member',authorUsername:'other',content:'A local demo reply for scoped moderation.',createdAt:FieldValue.serverTimestamp()});
