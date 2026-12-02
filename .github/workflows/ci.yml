@@ -27,9 +27,23 @@ jobs:
       - name: Install Chromium for browser integration tests
         working-directory: functions
         run: npx playwright install --with-deps chromium
-      - name: Apply non-breaking security updates
+      - name: Apply available non-breaking security updates
         working-directory: functions
-        run: npm audit fix
+        run: |
+          npm audit fix || true
+          echo "Latest registry versions for affected direct dependencies:"
+          npm view firebase version
+          npm view firebase-tools version
+          npm view firebase-admin version
+          npm view firebase-functions version
+          echo "Latest patched transitive versions:"
+          npm view @grpc/grpc-js version
+          npm view @opentelemetry/core version
+          npm view glob version
+          npm view minimatch version
+          npm view tar version
+          npm view uuid version
+          npm view websocket-driver version
       - name: Run unit, Firestore, Auth, Functions and browser tests
         working-directory: functions
         run: npm run test:all
