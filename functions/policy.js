@@ -16,10 +16,11 @@ function authorize(actor, action, s) {
   const leader = actor.leader === true && s.type !== 'global';
   const moderator = actor.moderator === true && s.type === 'channel';
   if (action === 'submitReport') { check(actor.member === true && s.type === 'channel'); return; }
-  if (['directory', 'details', 'history', 'roles', 'reports', 'posts'].includes(action)) { check(leader || (moderator && ['posts', 'history'].includes(action))); return; }
+  if (action === 'roles') { check(leader && s.type === 'community'); return; }
+  if (['directory', 'details', 'history', 'reports', 'posts'].includes(action)) { check(leader || (moderator && ['posts', 'history'].includes(action))); return; }
   if (['deletePost', 'deleteReply', 'pinPost', 'lockPost', 'mute', 'unmute'].includes(action)) { check(leader || moderator); return; }
   if (['ban', 'unban', 'removeMember', 'updateCommunity', 'saveChannel', 'resolveReport'].includes(action)) { check(leader); return; }
-  if (action === 'setRole' || action === 'revokeRole') { check(leader && actor.manageModerators && s.type === 'channel'); return; }
+  if (action === 'setRole' || action === 'revokeRole') { check(leader && actor.manageModerators && s.type === 'community'); return; }
   throw new Denied();
 }
 function protectTarget(actor, target, targetRoles, action) {
