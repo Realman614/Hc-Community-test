@@ -1,7 +1,7 @@
 // Transaction adapter tests exercise the real service without network/credentials.
 // They do not substitute for the separately required Firestore Rules emulator suite.
 const {test}=require('node:test');const assert=require('node:assert/strict');const {randomUUID}=require('node:crypto');
-const {createService}=require('../service');const {ROOT_UID}=require('../policy');
+const {createService,directoryMatchRank}=require('../service');const {ROOT_UID}=require('../policy');
 function fixture(){
  const store=new Map();let counter=0;const authCalls=[];
  class Ref{constructor(path){this.path=path;this.id=path.split('/').at(-1);}collection(name){return new Query(this.path+'/'+name);}get(){return Promise.resolve(snapshot(this));}}
@@ -26,3 +26,5 @@ test('community ban disables scoped staff authority and expired login cannot mut
 
 test('global directory includes incomplete Auth accounts and excludes password material',async()=>{const f=fixture();const result=await f.call('developer','directory',{type:'global'});assert.ok(result.users.some(u=>u.uid==='pending'));assert.equal(result.nextCursor,'next-auth-page');assert.ok(!JSON.stringify(result).includes('MUST_NOT_LEAK'));const details=await f.call('developer','details',{type:'global'},{target:'pending'});assert.equal(details.profileExists,false);assert.equal(details.email,'pending@example.com');assert.ok(!JSON.stringify(details).includes('MUST_NOT_LEAK'));});
 test('community ban can be lifted after membership removal so restoration remains possible',async()=>{const f=fixture();const scope={type:'community',communityId:'math'};await f.call('leader','ban',scope,{target:'member'});f.store.delete('users/member/memberships/math');await f.call('leader','unban',scope,{target:'member'});assert.equal(f.store.get('communities/math/restrictions/member').banned,false);});
+
+test('smart directory ranking prioritizes exact matches, then prefixes, then partial username and email matches',()=>{assert.ok(directoryMatchRank({username:'tony',email:'other@example.com'},'to',true)<directoryMatchRank({username:'other',email:'to@example.com'},'to',true));assert.ok(directoryMatchRank({username:'other',email:'to'},'to',true)<directoryMatchRank({username:'tonny',email:'other@example.com'},'to',true));assert.ok(directoryMatchRank({username:'tonny',email:'other@example.com'},'to',true)<directoryMatchRank({username:'other',email:'hello-to@example.com'},'to',true));assert.equal(directoryMatchRank({username:'TONY',email:'tony@example.com'},'tony',true),0);assert.equal(directoryMatchRank({username:'other',email:'hidden@example.com'},'to',false),Infinity);});
