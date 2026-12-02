@@ -70,6 +70,21 @@ service cloud.firestore {
         && d.content is string && d.content.size() >= 1 && d.content.size() <= 1000
         && d.createdAt == request.time && d.deleted == false;
     }
+    // Public member cards expose only these profile fields; emails and school details stay private.
+    match /publicProfiles/{u} {
+      allow get: if profile();
+      allow list: if false;
+      allow create, update: if profile() && request.auth.uid == u
+        && request.resource.data.keys().hasAll(['uid','displayName','username','photoURL','updatedAt'])
+        && request.resource.data.keys().hasOnly(['uid','displayName','username','photoURL','updatedAt'])
+        && request.resource.data.uid == u
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() >= 2 && request.resource.data.displayName.size() <= 50
+        && request.resource.data.username is string && request.resource.data.username.size() >= 1 && request.resource.data.username.size() <= 32
+        && request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048
+        && (request.resource.data.photoURL == '' || request.resource.data.photoURL.matches('https://.*'))
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
     match /users/{u} {
       allow get: if verified() && request.auth.uid == u;
       allow list: if false;
