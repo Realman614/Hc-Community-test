@@ -839,6 +839,30 @@ async function moderateFromLegacyUI(action, postId, replyId) {
     return window.HCAdmin.request({ action, scope: { type: "channel", communityId, channelId }, payload: { postId, ...(replyId ? {replyId} : {}) }, reason, requestId: crypto.randomUUID() });
 }
 
+const communityModeratorBadgeCache = new Map();
+async function getCommunityModeratorRole(uid, communityId) {
+    if (typeof uid !== "string" || !uid || typeof communityId !== "string" || !communityId) return false;
+    const key = communityId + ":" + uid;
+    const cached = communityModeratorBadgeCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.promise || cached.value;
+    const entry = { expiresAt: Date.now() + 30000, promise: null, value: false };
+    entry.promise = getDoc(doc(db, "communities", communityId, "moderatorBadges", uid))
+        .then(snapshot => {
+            entry.value = snapshot.exists() && snapshot.data().role === "moderator";
+            entry.promise = null;
+            entry.expiresAt = Date.now() + 60000;
+            return entry.value;
+        })
+        .catch(() => {
+            entry.value = false;
+            entry.promise = null;
+            entry.expiresAt = Date.now() + 10000;
+            return false;
+        });
+    communityModeratorBadgeCache.set(key, entry);
+    return entry.promise;
+}
+
 window.HCFirebaseData = {
     getCommunityState,
     joinCommunity: joinCommunityInFirestore,
@@ -854,10 +878,13 @@ window.HCFirebaseData = {
     getCurrentUserId: () => auth.currentUser?.uid || null,
     reportsEnabled: () => adminConfig.enabled && !!auth.currentUser?.emailVerified,
     isDeveloper: () => isDeveloperIdentity() || trustedAdminContext?.developer === true,
-    isDeveloperUid: uid => uid === DEVELOPER_UID
+    isDeveloperUid: uid => uid === DEVELOPER_UID,
+    getCommunityModeratorRole
 };
 
 window.dispatchEvent(new Event("hc-firebase-ready"));
+
+window.addEventListener("hc-admin-updated", () => communityModeratorBadgeCache.clear());
 
 window.addEventListener("hc-retry-entry", async () => {
     const user = auth.currentUser;
