@@ -72,25 +72,39 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
     if (action === 'directory') {
       if (s.type === 'global') return {authDirectory:true};
       const query = typeof data.query === 'string' ? data.query.trim().toLowerCase().slice(0,100) : '';
-      P.check(!data.cursor || (typeof data.cursor === 'string' && data.cursor.length <= 128),'Invalid directory cursor','invalid-argument');
+      P.check(!data.cursor || (typeof data.cursor === 'string' && data.cursor.length <= 512),'Invalid directory cursor','invalid-argument');
+      let cursorPath = data.cursor || null;
+      if (cursorPath) {
+        const parts = cursorPath.split('/');
+        P.check(parts.length === 4 && parts[0] === 'users' && parts[2] === 'memberships' && parts[3] === s.communityId,'Invalid directory cursor','invalid-argument');
+        P.id(parts[1]);
+      }
       const maxPages = query ? 10 : 1;
-      let cursor = data.cursor ? P.id(data.cursor) : null;
       let nextCursor = null, scannedPages = 0;
       const matches = [];
       for (let i = 0; i < maxPages; i++) {
-        let q = db.collection('users').orderBy(FieldPath.documentId()).limit(50);
-        if (cursor) q = q.startAfter(cursor);
+        let q = db.collectionGroup('memberships')
+          .where('communityId','==',s.communityId)
+          .orderBy(FieldPath.documentId())
+          .limit(50);
+        if (cursorPath) {
+          const cursorSnapshot = await tx.get(ref(cursorPath));
+          P.check(cursorSnapshot.exists,'Directory cursor expired; search again','invalid-argument');
+          q = q.startAfter(cursorSnapshot);
+        }
         const page = await tx.get(q);
         scannedPages++;
-        for (const doc of page.docs) {
-          if (!(await tx.get(ref(`users/${doc.id}/memberships/${s.communityId}`))).exists) continue;
-          const profile = doc.data();
-          const entry = {uid:doc.id,username:profile.username || '',displayName:profile.realName || '',...(actor.developer ? {email:profile.email || ''} : {})};
+        for (const membership of page.docs) {
+          const uid = membership.ref.parent.parent.id;
+          const profileDoc = await tx.get(ref(`users/${uid}`));
+          if (!profileDoc.exists) continue;
+          const profile = profileDoc.data();
+          const entry = {uid,username:profile.username || '',displayName:profile.realName || '',...(actor.developer ? {email:profile.email || ''} : {})};
           const rank = directoryMatchRank(entry,query,actor.developer);
           if (rank !== Infinity) matches.push({entry,rank});
         }
-        cursor = page.docs.at(-1)?.id || null;
-        nextCursor = page.size === 50 ? cursor : null;
+        cursorPath = page.docs.at(-1)?.ref.path || null;
+        nextCursor = page.size === 50 ? cursorPath : null;
         if (page.size < 50 || matches.length >= 50) break;
       }
       matches.sort((a,b) => a.rank-b.rank || a.entry.username.localeCompare(b.entry.username));
@@ -98,7 +112,7 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
         users:matches.slice(0,50).map(x=>x.entry),
         nextCursor,
         searchNote:query
-          ? `Matched usernames${actor.developer ? ' and email addresses' : ''} across up to ${scannedPages*50} community accounts. Private email addresses are hidden from community staff.`
+          ? `Matched usernames${actor.developer ? ' and email addresses' : ''} across up to ${scannedPages*50} members of this community. Private email addresses are hidden from community staff.`
           : 'Showing the first page of community members.'
       };
     }
