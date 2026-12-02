@@ -1696,6 +1696,23 @@
 
 
 <!-- =========================================================
+     PUBLIC MEMBER PROFILE CARD
+========================================================= -->
+<div class="modal-backdrop hidden" id="publicProfileModal">
+    <section class="app-modal hc-public-profile-card" role="dialog" aria-modal="true" aria-labelledby="publicProfileName">
+        <button class="modal-close hc-public-profile-close" id="closePublicProfileButton" type="button" aria-label="Close profile">×</button>
+        <div class="hc-public-profile-cover"></div>
+        <div class="hc-public-profile-content">
+            <div class="hc-public-profile-avatar" id="publicProfileAvatar">HC</div>
+            <h2 id="publicProfileName">Loading profile…</h2>
+            <p id="publicProfileUsername"></p>
+            <div class="hc-public-profile-badges" id="publicProfileBadges"></div>
+            <p class="hc-public-profile-context" id="publicProfileContext">HC-Community member</p>
+        </div>
+    </section>
+</div>
+
+<!-- =========================================================
      FIREBASE AUTH MODAL
 ========================================================= -->
 
