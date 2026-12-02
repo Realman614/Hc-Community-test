@@ -31,6 +31,7 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
   const globalPath = uid => `globalRoles/${uid}`;
   const leaderPath = (uid,s) => `communities/${s.communityId}/adminRoles/${uid}`;
   const modPath = (uid,s) => `communities/${s.communityId}/moderators/${uid}`;
+  const publicModPath = (uid,s) => `communities/${s.communityId}/moderatorBadges/${uid}`;
   async function roles(tx,uid,s) {
     const global = await tx.get(ref(globalPath(uid)));
     const leader = s.type !== 'global' ? await tx.get(ref(leaderPath(uid,s))) : null;
@@ -259,8 +260,11 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
         if (role === 'moderator') P.check(actor.developer || (actor.leader && actor.manageModerators),'A delegated Community Leader or Developer is required to assign moderators');
         if (role !== 'developer' && action === 'setRole') await member(tx,target,s);
         const path = role === 'developer' ? globalPath(target) : role === 'leader' ? leaderPath(target,s) : modPath(target,s);
-        if (action === 'revokeRole') del(path);
-        else set(path,{role,manageModerators:role === 'leader' && actor.developer && payload.manageModerators === true,assignedBy:actor.uid,assignedAt:stamp()},false);
+        if (action === 'revokeRole') { del(path); if (role === 'moderator') del(publicModPath(target,s)); }
+        else {
+          set(path,{role,manageModerators:role === 'leader' && actor.developer && payload.manageModerators === true,assignedBy:actor.uid,assignedAt:stamp()},false);
+          if (role === 'moderator') set(publicModPath(target,s),{role:'moderator'},false);
+        }
       } else if (action === 'updateProfile') {
         P.check(s.type === 'global','Profile management requires global scope','invalid-argument'); needTarget();
         const doc = await tx.get(ref(`users/${target}`)); P.check(doc.exists,'Profile not found','not-found');
@@ -295,6 +299,7 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
         del(`users/${target}/memberships/${s.communityId}`); update(`communityStats/${s.communityId}`,{memberCount:stats.data().memberCount-1,updatedAt:stamp()});
         del(leaderPath(target,s));
         del(modPath(target,s));
+        del(publicModPath(target,s));
         // Clean up legacy channel-specific assignments from the earlier prototype.
         for (const channel of community.channels || (builtins[s.communityId] || []).map(id => ({id}))) del(`communities/${s.communityId}/channelRoles/${channel.id}/members/${target}`);
       } else if (['deletePost','deleteReply','pinPost','lockPost'].includes(action)) {
