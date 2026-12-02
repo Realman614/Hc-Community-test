@@ -4416,7 +4416,7 @@ const HC_PREFERENCES_KEY =
     "hc_device_preferences";
 
 const DEFAULT_HC_PREFERENCES = {
-    theme: "apple",
+    theme: "standard",
     compact: false,
     notificationBadges: true
 };
@@ -4471,16 +4471,16 @@ function applyDevicePreferences() {
 
     const allowedThemes =
         new Set([
-            "apple",
+            "standard",
             "midnight",
             "soft"
         ]);
 
-    // Older builds stored the original dark theme as "default".
-    // In this test build, that preference upgrades to the new Apple Glass look.
+    // Older builds stored the original dark theme as "default" or "apple".
+    // In this test build, that preference upgrades to the clean Standard theme.
     if (devicePreferences.theme === "default") {
         devicePreferences.theme =
-            "apple";
+            "standard";
     }
 
     if (
@@ -4489,7 +4489,7 @@ function applyDevicePreferences() {
         )
     ) {
         devicePreferences.theme =
-            "apple";
+            "standard";
     }
 
     document.body.dataset.hcTheme =
