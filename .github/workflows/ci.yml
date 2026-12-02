@@ -46,6 +46,16 @@ jobs:
           npm view tar version
           npm view uuid version
           npm view websocket-driver version
+      - name: Inspect remaining transitive dependency chains
+        working-directory: functions
+        run: |
+          npm ls glob minimatch rimraf gaxios google-gax gcp-metadata @google-cloud/firestore-api || true
+          npm view glob version
+          npm view minimatch version
+          npm view rimraf version
+          npm view gcp-metadata version
+          npm view google-gax version
+          npm view @google-cloud/firestore-api version
       - name: Run unit, Firestore, Auth, Functions and browser tests
         working-directory: functions
         run: npm run test:all
