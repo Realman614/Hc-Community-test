@@ -34,7 +34,7 @@ body[data-hc-theme] :is(.nav-brand,.hero-title > span,.reveal-line:first-child) 
 body[data-hc-theme] :is(.nav-logo,.final-logo) { color:white; background:var(--hc-accent); box-shadow:none; }
 body[data-hc-theme] :is(.welcome-nav-status,.scene-number,.hero-description,.scene-description,.channels-copy > p:last-child,.posts-copy > p:last-child,.events-copy > p:last-child,.discover-copy > p:last-child) { color:var(--muted); }
 body[data-hc-theme] :is(.scene-eyebrow,.page-eyebrow,.intro-small-text,.hero-title strong,.reveal-line.accent,.channels-copy h2 span,.posts-copy h2 span,.events-copy h2 span,.discover-copy h2 span,.final-content h2 span) { color:var(--hc-accent); }
-body[data-hc-theme] :is(.floating-community-card,.welcome-post-card,.welcome-event-card,.channels-demo,.discover-demo) { color:var(--text); border:1px solid var(--border); background:var(--surface); box-shadow:var(--hc-card-shadow); backdrop-filter:none; -webkit-backdrop-filter:none; }
+body[data-hc-theme] :is(.floating-community-card,.orbit-item,.welcome-post-card,.welcome-event-card,.channels-demo,.discover-demo) { color:var(--text); border:1px solid var(--border); background:var(--surface); box-shadow:var(--hc-card-shadow); backdrop-filter:none; -webkit-backdrop-filter:none; }
 body[data-hc-theme] :is(.floating-community-card span,.welcome-post-card > p,.welcome-post-author span,.welcome-post-actions,.welcome-event-card p,.demo-message p,.demo-channel,.demo-conversation-header span) { color:var(--muted); }
 body[data-hc-theme] .demo-sidebar { background:var(--surface-2); border-color:var(--border); }
 body[data-hc-theme] .demo-channel.active { color:var(--hc-accent); background:var(--surface-3); }
