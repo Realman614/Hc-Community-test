@@ -16,7 +16,7 @@ npm run dev
 
 This starts the Auth, Firestore and Functions emulators for **`demo-hc-admin` only**, seeds sample accounts and serves the existing website on loopback port **8011**. The demo server substitutes only public frontend configuration modules at runtime; it does not edit the production configuration files. The panel and reports are enabled only in this local demo. It never uses a live Firebase project or production credentials.
 
-Demo accounts are `developer@hc.test`, `leader@hc.test`, `moderator@hc.test` and `member@hc.test`. The intentionally public, local-only password is `LocalDemo-2026!`. The seeded leader manages the Math community and may assign Math channel moderators. The seeded moderator manages Math / general only. Do not reuse this password for real accounts. Rerunning the seed preserves existing demo profiles/moderation work; restarting the emulators without import resets the local database.
+Demo accounts are `developer@hc.test`, `leader@hc.test`, `moderator@hc.test` and `member@hc.test`. The intentionally public, local-only password is `LocalDemo-2026!`. The seeded leader manages the Math community and may assign Community Moderators. The seeded moderator can moderate every channel in Math, but no other community. Do not reuse this password for real accounts. Rerunning the seed preserves existing demo profiles/moderation work; restarting the emulators without import resets the local database.
 
 Sign in with email, open **Settings → Admin Control Panel**, choose a scope and verify permissions. Settings is also accessible from the compact rail on mobile. Directory selection fills the account UID for profile, moderation, role and history views. Every administrative mutation shows a scope/target/change confirmation and requires a reason. Members can report posts/replies from the existing feed when the backend is enabled.
 
@@ -24,7 +24,7 @@ For ordinary static inspection, run `python3 -m http.server 8001 --bind 127.0.0.
 
 ## Directory search update
 
-The directory search in `feature/admin-search-redesign` now has a live suggestion list. It ranks exact matches first, then username prefixes, email prefixes, display-name prefixes, and partial matches. The first eight matches appear in the suggestion popup; selecting one loads that account into the details and moderation context. Arrow keys move through suggestions, Enter selects, and Escape closes the list.
+The directory search now has a live suggestion list. It ranks exact username/email matches first, then prefixes, then partial matches. The first eight matches appear in the suggestion popup; selecting one loads that account into the details and moderation context. Arrow keys move through suggestions, Enter selects, and Escape closes the list.
 
 In site-wide Developer scope, the backend searches Firebase Authentication accounts (including accounts without completed profiles) and matches username, email, display name, and UID. It scans up to ten pages of 50 accounts per search request, then sorts the matches by relevance. In community scope, the backend searches only members of that community and never returns private email addresses to community staff. It scans up to ten pages of 50 user profiles. The next-page control continues from the last scanned page. This is a bounded search, not an unlimited full-text index; accounts beyond the scan window may require a more specific query.
 
@@ -38,17 +38,17 @@ Stop the interactive demo before starting test emulators, then run from `functio
 npm run test:all
 ```
 
-This runs **60 tests**:
+This currently defines **67 tests** across the suites:
 
 | Suite | Count | Evidence |
 | --- | ---: | --- |
 | Original regressions | 3 | Startup failure/retry, network guidance and community validation |
-| Policy, service and DOM tests | 23 | Hierarchy, self/founder protection, request replay, scoped controls, confirmation/cancellation, account-switch privacy, existing Settings/theme/post rendering, local-runtime guards |
-| Real Firestore emulator | 25 | Direct-write denials; ordinary signup, communities and discussion transactions; channel validation; bans/mutes/locks/suspension/revocation; scoped audit isolation, report privacy/rate limits and role revocation |
-| Real callable/Auth emulator | 6 | Token checks, immediate role changes, reports, reset-email requests, actual disabled-account state and revoked-session denial |
-| Chromium desktop/mobile | 3 | Account profile edit, pin/lock/audit through the panel, moderator scope/role denial, member reporting and mobile access/layout |
+| Policy, service and DOM tests | 27 | Hierarchy, self/founder protection, request replay, scoped controls, confirmation/cancellation, account-switch privacy, existing Settings/theme/post rendering, local-runtime guards |
+| Real Firestore emulator | 26 | Direct-write denials; ordinary signup, communities and discussion transactions; channel validation; bans/mutes/locks/suspension/revocation; scoped audit isolation, report privacy/rate limits and role revocation |
+| Real callable/Auth emulator | 7 | Token checks, immediate role changes, reports, reset-email requests, actual disabled-account state and revoked-session denial |
+| Chromium desktop/mobile | 4 | Account profile edit, pin/lock/audit through the panel, community-wide moderator scope and cross-community denial, member reporting and mobile access/layout |
 
-All 60 passed together from fresh emulators on 2026-10-23. JavaScript syntax, asset paths, static responses, module loading, original-checkout cleanliness and backup integrity were also checked. `npm audit --omit=dev` reports **zero production dependency vulnerabilities**. Development CLI/SDK tooling still has upstream advisories; full `npm audit` remains nonzero and is not represented as passing. Emulator ports stay on loopback.
+The historical 60-test baseline passed together from fresh emulators on 2026-10-23. The current site-refresh branch adds 7 tests and changes moderator scope, theme loading, search ranking, and author badges. Those 67 tests have not yet been rerun on this branch; do not treat the historical pass as evidence for these new changes. JavaScript syntax, asset paths, static responses, module loading, original-checkout cleanliness and backup integrity were also checked. `npm audit --omit=dev` reports **zero production dependency vulnerabilities**. Development CLI/SDK tooling still has upstream advisories; full `npm audit` remains nonzero and is not represented as passing. Emulator ports stay on loopback.
 
 Individual commands: `npm test`, `npm run test:emulator`, `npm run test:integration`. Browser tests use `/usr/bin/chromium` when available, otherwise Playwright's installed Chromium; set `CHROMIUM_PATH` if needed. Install a browser with `npx playwright install chromium` where network policy permits. Browser tests never disable TLS verification: in this cloud environment they relay only official Firebase SDK modules through curl's verified system trust store because Chromium does not inherit the environment proxy CA. SDK contents are not mocked. Tests assert that browser traffic does not reference the production project.
 
@@ -62,7 +62,8 @@ Existing collections are retained: `users`, `usernames`, each user's `membership
 | --- | --- |
 | `globalRoles/{uid}` | Global `developer` assignment and actor/time |
 | `communities/{communityId}/adminRoles/{uid}` | Community `leader` assignment; explicit `manageModerators` delegation |
-| `communities/{communityId}/channelRoles/{channelId}/members/{uid}` | Exact community/channel `moderator` assignment |
+| `communities/{communityId}/moderators/{uid}` | Server-owned Community Moderator assignment; applies to every channel in that community |
+| `communities/{communityId}/moderatorBadges/{uid}` | Minimal public read-only badge marker; browser writes are denied |
 | `accountStatus/{uid}` | Suspension, revoked-session barrier, Auth-operation lock/outcome |
 | `communities/{communityId}/restrictions/{uid}` | Community ban/mute, reason, actor/time |
 | `communities/{communityId}/channelRoles/{channelId}/restrictions/{uid}` | Channel-specific mute, reason, actor/time |
@@ -76,20 +77,20 @@ Profile `role` and membership `role` labels grant **no administrative authority*
 
 ## Permission matrix
 
-| Capability | Developer | Community Leader | Channel Moderator | Member |
+| Capability | Developer | Community Leader | Community Moderator | Member |
 | --- | --- | --- | --- | --- |
 | Directory and account details | All Auth accounts, including incomplete profiles | Assigned community members/restricted former members; no private Auth details | No directory | No |
 | Profile/username/HTTPS picture management | Site-wide completed profiles | No | No | Existing profile setup |
 | Global and leader assignments | Yes | No | No | No |
-| Channel moderator assignments | Yes | Assigned community, only with explicit delegation | No | No |
-| Post/reply removal, pin, lock | Exact selected community/channel | Assigned community's exact channel | Exact assigned community/channel pair | Existing own-post deletion |
+| Community moderator assignments | Yes | Assigned community, only with explicit delegation | No | No |
+| Post/reply removal, pin, lock | Exact selected community/channel | Assigned community's exact channel | All channels in assigned community pair | Existing own-post deletion |
 | Temporary mute | Selected community/channel | Assigned community/channel | Assigned channel only | No |
 | Community ban/member removal | Selected community | Assigned community | No | Existing join/leave |
 | Suspension/restoration/reset email/session revocation | Site-wide | No | No | Existing own forgot-password flow |
 | Community/channel edit and report resolution | Selected community | Assigned community | No | Existing community creation and scoped reporting |
 | Audit | All or selected scope | Own community and its channels | Exact assigned channel | No |
 
-Staff must have active membership and no community ban. Leaders cannot sanction developers/leaders; moderators cannot sanction peers or higher authority. Staff cannot assign roles to themselves or sanction themselves. Revoking assignments works even after a member leaves, preventing old authority from returning on rejoin. Member removal revokes community and current channel assignments. Owners cannot be removed by this operation; ownership transfer and channel deletion are intentionally excluded to preserve existing discussions.
+Staff must have active membership and no community ban. Leaders cannot sanction developers/leaders; moderators cannot sanction peers or higher authority. Staff cannot assign roles to themselves or sanction themselves. Revoking assignments works even after a member leaves, preventing old authority from returning on rejoin. Member removal revokes community leader/moderator assignments and cleans up legacy channel assignments. Owners cannot be removed by this operation; ownership transfer and channel deletion are intentionally excluded to preserve existing discussions.
 
 Mutes expire automatically, with a maximum duration of 30 days. They block new posts/replies. Community bans block participation and rejoining while preserving the existing shared school-feed reads. A ban can be lifted even after membership removal. Locks block new replies. Ordinary own-post deletion and like removal remain available. All moderated posts/replies are checked against the **stored parent post** and exact selected scope. Scope keys use unambiguous tuple encoding, including for IDs containing separators.
 
