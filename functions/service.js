@@ -292,6 +292,7 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
         P.check(!reservation.exists || reservation.data().uid === target,'Username is already taken','already-exists');
         const realName = P.text(payload.displayName,2,50,'display name'), photoURL = P.photo(payload.photoURL || '');
         update(`users/${target}`,{username:name,usernameNormalized:normalized,realName,photoURL,updatedAt:stamp()});
+        set(`publicProfiles/${target}`,{uid:target,displayName:realName,username:name,photoURL,updatedAt:stamp()});
         set(`usernames/${normalized}`,{uid:target,username:name,usernameNormalized:normalized,createdAt:stamp()},false);
         if (old && old !== normalized) { P.id(old); const oldDoc = await tx.get(ref(`usernames/${old}`)); if (oldDoc.data()?.uid === target) del(`usernames/${old}`); }
       } else if (AUTH_ACTIONS.has(action)) {
