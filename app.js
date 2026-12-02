@@ -2897,7 +2897,7 @@ function closePublicProfile() {
     document.getElementById("publicProfileModal")?.classList.add("hidden");
 }
 
-function openPublicProfile(uid, communityId = "", communityName = "") {
+function openPublicProfile(uid, communityId = "", communityName = "", fallbackProfile = {}) {
     const modal = document.getElementById("publicProfileModal");
     const name = document.getElementById("publicProfileName");
     const username = document.getElementById("publicProfileUsername");
@@ -2915,12 +2915,8 @@ function openPublicProfile(uid, communityId = "", communityName = "") {
     context.textContent = communityName ? "Viewing in " + communityName : "HC-Community member";
 
     const load = window.HCFirebaseData?.getPublicProfile?.(uid);
-    if (!load?.then) {
-        name.textContent = "Profile unavailable";
-        context.textContent = "Sign in to view community profiles.";
-        return;
-    }
-    load.then(profile => {
+    Promise.resolve(load).then(loadedProfile => {
+        const profile = loadedProfile || fallbackProfile;
         if (requestId !== publicProfileRequestId || !profile || !modal.isConnected || modal.classList.contains("hidden")) return;
         const displayName = profile.displayName || profile.username || "Community member";
         name.textContent = displayName;
@@ -2962,13 +2958,13 @@ function openPublicProfile(uid, communityId = "", communityName = "") {
     });
 }
 
-function attachProfileTrigger(element, uid, communityId, communityName) {
+function attachProfileTrigger(element, uid, communityId, communityName, fallbackProfile = {}) {
     if (!element || !uid) return;
     element.classList.add("hc-profile-trigger");
     element.tabIndex = 0;
     element.setAttribute("role", "button");
     element.setAttribute("aria-label", "View profile");
-    const open = () => openPublicProfile(uid, communityId, communityName);
+    const open = () => openPublicProfile(uid, communityId, communityName, fallbackProfile);
     element.addEventListener("click", open);
     element.addEventListener("keydown", event => {
         if (event.key === "Enter" || event.key === " ") {
@@ -3045,7 +3041,7 @@ function createPostElement(
     avatar.textContent =
         post.avatar ||
         (post.author || "?").charAt(0).toUpperCase();
-    attachProfileTrigger(avatar, post.authorId, post.communityId, community?.name || post.communityId || "");
+    attachProfileTrigger(avatar, post.authorId, post.communityId, community?.name || post.communityId || "", {displayName:post.author || "",username:post.authorUsername || "",photoURL:""});
     hydratePostAvatar(avatar, post.authorId);
 
 
@@ -3061,7 +3057,7 @@ function createPostElement(
     const author =
         document.createElement("strong");
     author.textContent = post.author || "Member";
-    attachProfileTrigger(author, post.authorId, post.communityId, community?.name || post.communityId || "");
+    attachProfileTrigger(author, post.authorId, post.communityId, community?.name || post.communityId || "", {displayName:post.author || "",username:post.authorUsername || "",photoURL:""});
 
     const roleBadges = document.createElement("span");
     roleBadges.className = "hc-author-badges";
@@ -3288,7 +3284,7 @@ function createPostElement(
 
             const replyAuthor = document.createElement("strong");
             replyAuthor.textContent = reply.author || "Member";
-            attachProfileTrigger(replyAuthor, reply.authorId, post.communityId, community?.name || post.communityId || "");
+            attachProfileTrigger(replyAuthor, reply.authorId, post.communityId, community?.name || post.communityId || "", {displayName:reply.author || "",username:reply.authorUsername || "",photoURL:""});
             const replyBadges = document.createElement("span");
             replyBadges.className = "hc-author-badges";
             const replyAuthorLine = document.createElement("div");
