@@ -82,6 +82,10 @@ service cloud.firestore {
         && request.resource.data.username is string && request.resource.data.username.size() >= 1 && request.resource.data.username.size() <= 32
         && request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048
         && (request.resource.data.photoURL == '' || request.resource.data.photoURL.matches('https://.*'))
+        && exists(/databases/$(database)/documents/users/$(u))
+        && request.resource.data.displayName == get(/databases/$(database)/documents/users/$(u)).data.realName
+        && request.resource.data.username == get(/databases/$(database)/documents/users/$(u)).data.username
+        && request.resource.data.photoURL == get(/databases/$(database)/documents/users/$(u)).data.get('photoURL','')
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
