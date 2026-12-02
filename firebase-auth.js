@@ -219,14 +219,7 @@ async function getCurrentProfile(user) {
     if (!snapshot.exists()) return null;
 
     // Profile labels never grant authority; role assignments are server-owned.
-    const profile = snapshot.data();
-    try {
-        await ensurePublicProfile(user, profile);
-    } catch (error) {
-        // Public profile sync is best-effort until the separate safe-profile rules are deployed.
-        console.warn("Public profile sync is unavailable:", error);
-    }
-    return profile;
+    return snapshot.data();
 }
 
 async function enterAuthenticatedApp(user, profile) {
