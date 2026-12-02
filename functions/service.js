@@ -94,10 +94,14 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
         }
         const page = await tx.get(q);
         scannedPages++;
-        for (const membership of page.docs) {
+        const profileDocs = await Promise.all(page.docs.map(membership => {
           const uid = membership.ref.parent.parent.id;
-          const profileDoc = await tx.get(ref(`users/${uid}`));
+          return tx.get(ref(`users/${uid}`));
+        }));
+        for (let index = 0; index < page.docs.length; index++) {
+          const profileDoc = profileDocs[index];
           if (!profileDoc.exists) continue;
+          const uid = page.docs[index].ref.parent.parent.id;
           const profile = profileDoc.data();
           const entry = {uid,username:profile.username || '',displayName:profile.realName || '',...(actor.developer ? {email:profile.email || ''} : {})};
           const rank = directoryMatchRank(entry,query,actor.developer);
