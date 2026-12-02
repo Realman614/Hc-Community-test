@@ -20,7 +20,7 @@ For a school domain, ask its administrator to connect a subdomain such as `hc-co
 
 ## Current limitations
 
-Events, notifications, and mentions are still demo data. The test copy now uses a clean Standard theme; the obsolete Apple Liquid Glass CSS and its missing optical-filter references have been removed. Post loading still reads all posts, likes, and replies; pagination is a future improvement. Published Firestore rules were reviewed separately and were not modified. Public hosting makes the landing site accessible; application data still requires a verified account and profile.
+Events, notifications, and mentions are still demo data. The test copy now uses a clean Standard theme; the Apple Liquid Glass/frosted-panel treatment has been removed while the existing long-scroll motion is preserved. Post loading still reads all posts, likes, and replies; pagination is a future improvement. Published Firestore rules were reviewed separately and were not modified. Public hosting makes the landing site accessible; application data still requires a verified account and profile.
 
 The initial Git commit preserves the uploaded application before fixes. Original upload archives are also retained in the onboarding workspace. No credentials beyond the normal public Firebase web configuration belong in this repository.
 
