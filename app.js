@@ -2891,6 +2891,12 @@ function makeProfileRoleBadge(label, type) {
     return badge;
 }
 
+let publicProfileRequestId = 0;
+function closePublicProfile() {
+    publicProfileRequestId += 1;
+    document.getElementById("publicProfileModal")?.classList.add("hidden");
+}
+
 function openPublicProfile(uid, communityId = "", communityName = "") {
     const modal = document.getElementById("publicProfileModal");
     const name = document.getElementById("publicProfileName");
@@ -2899,6 +2905,7 @@ function openPublicProfile(uid, communityId = "", communityName = "") {
     const badges = document.getElementById("publicProfileBadges");
     const context = document.getElementById("publicProfileContext");
     if (!modal || !uid) return;
+    const requestId = ++publicProfileRequestId;
     modal.classList.remove("hidden");
     name.textContent = "Loading profile…";
     username.textContent = "";
@@ -2914,7 +2921,7 @@ function openPublicProfile(uid, communityId = "", communityName = "") {
         return;
     }
     load.then(profile => {
-        if (!profile || !modal.isConnected || modal.classList.contains("hidden")) return;
+        if (requestId !== publicProfileRequestId || !profile || !modal.isConnected || modal.classList.contains("hidden")) return;
         const displayName = profile.displayName || profile.username || "Community member";
         name.textContent = displayName;
         username.textContent = profile.username ? "@" + profile.username : "HC-Community member";
@@ -2944,7 +2951,7 @@ function openPublicProfile(uid, communityId = "", communityName = "") {
         }
         if (communityId) {
             window.HCFirebaseData?.getCommunityModeratorRole?.(uid, communityId).then(isModerator => {
-                if (!isModerator || !modal.isConnected || modal.classList.contains("hidden")) return;
+                if (requestId !== publicProfileRequestId || !isModerator || !modal.isConnected || modal.classList.contains("hidden")) return;
                 badges.appendChild(makeProfileRoleBadge("MOD · " + (communityName || communityId).toUpperCase(), "mod"));
                 name.classList.add("hc-profile-name--mod");
                 context.textContent = "Moderator of " + (communityName || communityId) + " — all channels";
@@ -2990,14 +2997,12 @@ function hydratePostAvatar(avatar, uid) {
     });
 }
 
-document.getElementById("closePublicProfileButton")?.addEventListener("click", () => {
-    document.getElementById("publicProfileModal")?.classList.add("hidden");
-});
+document.getElementById("closePublicProfileButton")?.addEventListener("click", closePublicProfile);
 document.getElementById("publicProfileModal")?.addEventListener("click", event => {
-    if (event.target.id === "publicProfileModal") event.currentTarget.classList.add("hidden");
+    if (event.target.id === "publicProfileModal") closePublicProfile();
 });
 document.addEventListener("keydown", event => {
-    if (event.key === "Escape") document.getElementById("publicProfileModal")?.classList.add("hidden");
+    if (event.key === "Escape") closePublicProfile();
 });
 
 function createPostElement(
