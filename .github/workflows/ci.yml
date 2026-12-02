@@ -21,6 +21,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Regenerate lockfile for reviewed dependency overrides
+        working-directory: functions
+        run: npm install --package-lock-only --ignore-scripts
       - name: Install backend and test dependencies
         working-directory: functions
         run: npm ci
@@ -30,7 +33,6 @@ jobs:
       - name: Apply available non-breaking security updates
         working-directory: functions
         run: |
-          npm install --package-lock-only --ignore-scripts
           npm audit fix || true
           npm audit fix --omit=dev || true
           npm ci --include=dev
