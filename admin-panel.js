@@ -17,7 +17,7 @@ host.innerHTML = `
 <p id="adminPermission" class="hc-admin-permission">No permissions verified.</p>
 <nav role="tablist" aria-label="Admin sections">${tabs.map((x, i) => `<button type="button" role="tab" id="adminTab${x}" aria-controls="adminSection${x}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-tab="${x}">${x}</button>`).join('')}</nav>
 <section id="adminSectionDirectory" role="tabpanel" aria-labelledby="adminTabDirectory" data-section="Directory"><div class="hc-admin-section-heading"><div><h3>People</h3><p>Find an account and review its details before taking action.</p></div></div>
-<form id="adminSearch" class="hc-admin-inline"><label>Search accounts<input name="query" maxlength="100" placeholder="Name, username, UID or email"></label><button>Search</button></form><p class="hc-admin-help">Search covers the current page. Continue through pages for more matches. Community views show only their own members.</p><div id="adminUsers" class="hc-admin-user-list"></div><button type="button" id="adminMoreUsers">Next page</button>
+<form id="adminSearch" class="hc-directory-search" autocomplete="off"><label for="adminPeopleQuery">Find a person</label><div class="hc-directory-searchbox"><span aria-hidden="true">⌕</span><input id="adminPeopleQuery" name="query" maxlength="100" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="adminSuggestions" placeholder="Search username or email…" autocomplete="off"><button type="submit" class="hc-admin-primary">Search</button></div><div id="adminSuggestions" class="hc-directory-suggestions" role="listbox" hidden></div><p class="hc-admin-help">Suggestions rank username and email matches. Community views never expose private email addresses.</p></form><div class="hc-directory-results-head"><strong id="adminResultCount">People</strong><span id="adminSearchScope">Awaiting permission verification</span></div><div id="adminUsers" class="hc-admin-user-list"></div><button type="button" id="adminMoreUsers">Load more people</button>
 <div class="hc-admin-columns"><article class="hc-admin-card"><h3>Account details</h3><form id="adminLookup" class="hc-admin-inline"><label>Account UID<input name="target" required maxlength="128" placeholder="Select an account or enter a UID"></label><button>Load details</button></form><div id="adminDetails" class="hc-admin-empty">Select an account to view its status and permissions.</div><button type="button" id="adminUserHistory">View moderation history</button><button type="button" id="adminManageUser">Manage selected account</button></article>
 <article class="hc-admin-card" id="adminProfileCard"><h3>Profile</h3><p class="hc-admin-help">Updates affect the profile. Historical posts keep the name used when they were written.</p><form id="adminProfile"><label>Username<input name="username" required maxlength="32"></label><label>Display name<input name="displayName" required minlength="2" maxlength="50"></label><label>Profile picture URL<input name="photoURL" type="url" placeholder="https://… (empty to remove)"></label><button>Review profile changes</button></form></article></div></section>
 <section id="adminSectionModeration" role="tabpanel" aria-labelledby="adminTabModeration" data-section="Moderation" hidden><h3>Moderation</h3><p>All actions apply only to the verified scope shown above and require a reason.</p><article class="hc-admin-card"><label>Target account UID<input id="adminTarget" maxlength="128" placeholder="Select an account in the directory or enter a UID"></label><label>Mute until<input id="adminUntil" type="datetime-local"></label><p class="hc-admin-help">Mutes last up to 30 days. A community ban blocks participation and rejoining; the shared school feed remains readable.</p><div id="adminAccountActions" class="hc-admin-actions"></div></article>
@@ -31,6 +31,7 @@ document.body.append(host);
 const $ = id => host.querySelector(`#${id}`);
 let scope = null, context = null, target = '', busy = false, generation = 0;
 let usersCursor = null, postsCursor = null, auditCursor = null, rolesCursor = null, reportsCursor = null;
+let searchTimer = null, searchResults = [], searchActiveIndex = -1, searchRequest = 0;
 const labels = {setRole:'Assign role',revokeRole:'Revoke role',updateProfile:'Update profile',mute:'Temporary mute',unmute:'Remove mute',ban:'Ban from community',unban:'Restore community participation',removeMember:'Remove membership',suspend:'Suspend site-wide',restore:'Restore account',passwordReset:'Send password-reset email',revokeSessions:'Revoke sessions',deletePost:'Remove post',deleteReply:'Remove reply',pinPost:'Change pin',lockPost:'Change thread lock',saveChannel:'Save channel',updateCommunity:'Update community',resolveReport:'Resolve report',submitReport:'Report discussion'};
 const status = message => { $('adminStatus').textContent = message; };
 const scopeLabel = s => s?.type === 'global' ? 'SITE-WIDE' : s ? `${s.type.toUpperCase()}: ${s.communityId}${s.channelId ? ` / ${s.channelId}` : ''}` : 'UNVERIFIED';
@@ -51,7 +52,7 @@ function invalidate() {
     for (const id of ['adminUsers','adminDetails','adminPosts','adminRoles','adminReports','adminAudit','adminAccountActions']) $(id).replaceChildren();
     $('adminTarget').value = ''; $('adminPermission').textContent = 'No permissions verified. Verify the selected scope before continuing.';
     $('adminProfile').reset();
-    $('adminLookup').reset(); $('adminRoleForm').reset(); $('adminSearch').reset(); $('adminAuditTarget').value = '';
+    $('adminLookup').reset(); $('adminRoleForm').reset(); $('adminSearch').reset(); $('adminSuggestions').hidden = true; $('adminSuggestions').replaceChildren(); $('adminResultCount').textContent = 'People'; $('adminSearchScope').textContent = 'Awaiting permission verification'; $('adminAuditTarget').value = '';
     for (const section of host.querySelectorAll('[data-section]')) for (const el of section.querySelectorAll('button,input,textarea')) el.disabled = true;
 }
 function scopeInputs() {
@@ -140,20 +141,23 @@ wireForm('adminScopeForm',async data => {
     scope = s; context = result; renderPermissions();
 });
 $('adminScopeForm').addEventListener('input',() => { invalidate(); scopeInputs(); });
-async function directory(next = false) {
-    status('Finding accounts…');
-    const result = await request('directory',{query:$('adminSearch').elements.query.value,...(next && usersCursor ? {cursor:usersCursor} : {})});
-    usersCursor = result.nextCursor; $('adminUsers').replaceChildren();
-    for (const u of result.users) {
-        const card = node('article',null,'hc-admin-person');
-        const avatar = node('span',Array.from(u.displayName || u.username || '?')[0].toUpperCase(),'hc-admin-avatar');
-        const copy = node('div'); copy.append(node('strong',u.displayName || 'Profile not completed'),node('p',`@${u.username || 'not set'}${u.email ? ` · ${u.email}` : ''}`),node('small',u.uid));
-        card.append(avatar,copy);
-        if (typeof u.disabled === 'boolean') card.append(node('span',u.disabled ? 'Suspended' : u.emailVerified ? 'Verified' : 'Unverified','hc-admin-pill'));
-        button(card,'View account',() => details(u.uid)); $('adminUsers').append(card);
-    }
-    if (!result.users.length) empty('adminUsers','No matching accounts on this page. Continue if another page is available.');
-    $('adminMoreUsers').disabled = !usersCursor; status(result.searchNote);
+function hideSuggestions() { $('adminSuggestions').hidden = true; $('adminSearch').elements.query.setAttribute('aria-expanded','false'); searchActiveIndex=-1; }
+function chooseSuggestion(index) { const person=searchResults[index]; if(!person)return; hideSuggestions(); $('adminSearch').elements.query.value=person.username ? '@'+person.username : (person.email || person.displayName || person.uid); run(()=>details(person.uid)); }
+function renderSuggestions(items) {
+ const list=$('adminSuggestions'); list.replaceChildren(); searchResults=items.slice(0,8); searchActiveIndex=-1;
+ if(!searchResults.length){ list.append(node('div','No matching people found.','hc-directory-no-match')); list.hidden=false; $('adminSearch').elements.query.setAttribute('aria-expanded','true'); return; }
+ searchResults.forEach((u,index)=>{ const option=node('button',null,'hc-directory-option'); option.type='button'; option.setAttribute('role','option'); option.setAttribute('aria-selected','false'); const avatar=node('span',Array.from(u.displayName||u.username||'?')[0].toUpperCase(),'hc-admin-avatar'); const copy=node('span',null,'hc-directory-option-copy'); copy.append(node('strong',u.displayName||'Profile not completed'),node('small',['@'+(u.username||'not set'),u.email||''].filter(Boolean).join(' · '))); option.append(avatar,copy,node('span','↗','hc-directory-option-arrow')); option.addEventListener('click',()=>chooseSuggestion(index)); list.append(option); });
+ list.hidden=false; $('adminSearch').elements.query.setAttribute('aria-expanded','true');
+}
+async function directory(next=false, queryOverride) {
+ const query=queryOverride===undefined ? $('adminSearch').elements.query.value.trim() : queryOverride; const req=++searchRequest;
+ if(!next){usersCursor=null;$('adminUsers').replaceChildren();}
+ status(query?'Searching usernames and email addresses…':'Loading people…');
+ const result=await request('directory',{query,...(next&&usersCursor?{cursor:usersCursor}:{})}); if(req!==searchRequest)return;
+ usersCursor=result.nextCursor; if(!next)$('adminUsers').replaceChildren(); searchResults=result.users||[];
+ for(const u of result.users){const card=node('article',null,'hc-admin-person');const avatar=node('span',Array.from(u.displayName||u.username||'?')[0].toUpperCase(),'hc-admin-avatar');const copy=node('div');copy.append(node('strong',u.displayName||'Profile not completed'),node('p',['@'+(u.username||'not set'),u.email||''].filter(Boolean).join(' · ')),node('small',u.uid));card.append(avatar,copy);if(typeof u.disabled==='boolean')card.append(node('span',u.disabled?'Suspended':u.emailVerified?'Verified':'Unverified','hc-admin-pill'));button(card,'View account',()=>details(u.uid));$('adminUsers').append(card);}
+ if(!result.users.length&&!next)empty('adminUsers','No matching people found. Try a different username or email fragment.');
+ $('adminMoreUsers').disabled=!usersCursor; $('adminResultCount').textContent=query?result.users.length+' matching people':result.users.length+' people shown'; $('adminSearchScope').textContent=scope.type==='global'?'Site-wide directory':'Community: '+scope.communityId; status(result.searchNote);
 }
 async function details(uid) {
     const result = await request('details',{target:uid}); target = uid; $('adminTarget').value = uid;
@@ -167,7 +171,10 @@ async function details(uid) {
     $('adminUserHistory').disabled = !can('history'); $('adminManageUser').disabled = !can('posts');
     status(`Selected ${result.displayName || result.username || uid}. Review the verified scope before acting.`);
 }
-wireForm('adminSearch',() => directory());
+$('adminSearch').addEventListener('submit',event=>{event.preventDefault();hideSuggestions();run(()=>directory(false));});
+$('adminSearch').elements.query.addEventListener('input',event=>{clearTimeout(searchTimer);const q=event.target.value.trim();if(!scope||!context||!can('directory'))return;if(!q){hideSuggestions();return;}searchTimer=setTimeout(()=>run(async()=>{await directory(false,q);if(event.target.value.trim()===q)renderSuggestions(searchResults);}),250);});
+$('adminSearch').elements.query.addEventListener('keydown',event=>{if($('adminSuggestions').hidden)return;const options=[...$('adminSuggestions').querySelectorAll('[role=option]')];if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();searchActiveIndex=(searchActiveIndex+(event.key==='ArrowDown'?1:-1)+options.length)%options.length;options.forEach((o,i)=>o.setAttribute('aria-selected',String(i===searchActiveIndex)));}else if(event.key==='Enter'&&searchActiveIndex>=0){event.preventDefault();chooseSuggestion(searchActiveIndex);}else if(event.key==='Escape')hideSuggestions();});
+$('adminSearch').addEventListener('focusout',()=>setTimeout(()=>{if(! $('adminSearch').contains(document.activeElement))hideSuggestions();},120));
 wireForm('adminLookup',data => details(data.target.trim()));
 wireForm('adminProfile',data => { if (!target) throw new Error('Load an account first.'); return mutate('updateProfile',target,data); });
 wireForm('adminRoleForm',(data,event) => mutate(event.submitter?.value || 'setRole',data.target.trim(),{manageModerators:data.manageModerators === 'on'}));

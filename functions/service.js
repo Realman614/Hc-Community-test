@@ -5,6 +5,24 @@ const { createHash } = require('node:crypto');
 const READS = new Set(['context','directory','details','history','roles','reports','posts']);
 const AUTH_ACTIONS = new Set(['suspend','restore','revokeSessions','passwordReset']);
 const MUTATIONS = new Set(['setRole','revokeRole','updateProfile','mute','unmute','ban','unban','removeMember','deletePost','deleteReply','pinPost','lockPost','updateCommunity','saveChannel','resolveReport','submitReport',...AUTH_ACTIONS]);
+function directoryMatchRank(entry, query, includeEmail) {
+  if (!query) return 0;
+  const q = query.toLowerCase();
+  const fields = [
+    [String(entry.username || '').toLowerCase(),0],
+    [includeEmail ? String(entry.email || '').toLowerCase() : '',1],
+    [String(entry.displayName || '').toLowerCase(),2],
+    [String(entry.uid || '').toLowerCase(),3]
+  ];
+  let best = Infinity;
+  for (const [value,weight] of fields) {
+    if (!value) continue;
+    if (value === q) best = Math.min(best,weight*10);
+    else if (value.startsWith(q)) best = Math.min(best,weight*10+1);
+    else if (value.includes(q)) best = Math.min(best,weight*10+2);
+  }
+  return best;
+}
 function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendReset }) {
   const ref = path => db.doc(path);
   const stamp = () => F.serverTimestamp();
@@ -53,17 +71,35 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
     if (action === 'directory') {
       if (s.type === 'global') return {authDirectory:true};
       const query = typeof data.query === 'string' ? data.query.trim().toLowerCase().slice(0,100) : '';
-      let q = db.collection('users').orderBy(FieldPath.documentId()).limit(50);
-      if (data.cursor) q = q.startAfter(P.id(data.cursor));
-      const page = await tx.get(q), users = [];
-      for (const doc of page.docs) {
-        if (s.type !== 'global' && !(await tx.get(ref(`users/${doc.id}/memberships/${s.communityId}`))).exists) continue;
-        const profile = doc.data();
-        const fields = [doc.id,profile.username,profile.realName,...(actor.developer ? [profile.email] : [])];
-        if (query && !fields.some(v => String(v || '').toLowerCase().includes(query))) continue;
-        users.push({uid:doc.id,username:profile.username || '',displayName:profile.realName || '',...(actor.developer ? {email:profile.email || ''} : {})});
+      P.check(!data.cursor || (typeof data.cursor === 'string' && data.cursor.length <= 128),'Invalid directory cursor','invalid-argument');
+      const maxPages = query ? 10 : 1;
+      let cursor = data.cursor ? P.id(data.cursor) : null;
+      let nextCursor = null, scannedPages = 0;
+      const matches = [];
+      for (let i = 0; i < maxPages; i++) {
+        let q = db.collection('users').orderBy(FieldPath.documentId()).limit(50);
+        if (cursor) q = q.startAfter(cursor);
+        const page = await tx.get(q);
+        scannedPages++;
+        for (const doc of page.docs) {
+          if (!(await tx.get(ref(`users/${doc.id}/memberships/${s.communityId}`))).exists) continue;
+          const profile = doc.data();
+          const entry = {uid:doc.id,username:profile.username || '',displayName:profile.realName || '',...(actor.developer ? {email:profile.email || ''} : {})};
+          const rank = directoryMatchRank(entry,query,actor.developer);
+          if (rank !== Infinity) matches.push({entry,rank});
+        }
+        cursor = page.docs.at(-1)?.id || null;
+        nextCursor = page.size === 50 ? cursor : null;
+        if (page.size < 50 || matches.length >= 50) break;
       }
-      return {users,nextCursor:page.size === 50 ? page.docs.at(-1).id : null,searchNote:'Search applies to each page; continue through pages for more matches.'};
+      matches.sort((a,b) => a.rank-b.rank || a.entry.username.localeCompare(b.entry.username));
+      return {
+        users:matches.slice(0,50).map(x=>x.entry),
+        nextCursor,
+        searchNote:query
+          ? `Matched usernames${actor.developer ? ' and email addresses' : ''} across up to ${scannedPages*50} community accounts. Private email addresses are hidden from community staff.`
+          : 'Showing the first page of community members.'
+      };
     }
     if (action === 'details') {
       const uid = P.id(data.target);
@@ -138,15 +174,33 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
       });
       if (action === 'directory' && result.authDirectory) {
         P.check(!data.cursor || (typeof data.cursor === 'string' && data.cursor.length <= 2048),'Invalid directory cursor','invalid-argument');
-        const page = await auth.listUsers(50,data.cursor || undefined);
         const query = typeof data.query === 'string' ? data.query.trim().toLowerCase().slice(0,100) : '';
-        const users = [];
-        for (const user of page.users) {
-          const profile = (await ref(`users/${user.uid}`).get()).data() || {};
-          const entry = {uid:user.uid,username:profile.username || '',displayName:profile.realName || user.displayName || '',email:user.email || '',disabled:user.disabled,emailVerified:user.emailVerified};
-          if (!query || [entry.uid,entry.username,entry.displayName,entry.email].some(v => v.toLowerCase().includes(query))) users.push(entry);
+        const maxPages = query ? 10 : 1;
+        let pageToken = data.cursor || undefined, nextCursor = null, scannedPages = 0;
+        const matches = [];
+        for (let i = 0; i < maxPages; i++) {
+          const page = await auth.listUsers(50,pageToken);
+          scannedPages++;
+          const entries = await Promise.all(page.users.map(async user => {
+            const profile = (await ref(`users/${user.uid}`).get()).data() || {};
+            return {uid:user.uid,username:profile.username || '',displayName:profile.realName || user.displayName || '',email:user.email || '',disabled:user.disabled,emailVerified:user.emailVerified};
+          }));
+          for (const entry of entries) {
+            const rank = directoryMatchRank(entry,query,true);
+            if (rank !== Infinity) matches.push({entry,rank});
+          }
+          pageToken = page.pageToken || undefined;
+          nextCursor = pageToken || null;
+          if (!pageToken || matches.length >= 50) break;
         }
-        return {users,nextCursor:page.pageToken || null,searchNote:'Includes Authentication accounts without profiles. Search applies to this page; continue for more matches.'};
+        matches.sort((a,b) => a.rank-b.rank || a.entry.username.localeCompare(b.entry.username) || a.entry.email.localeCompare(b.entry.email));
+        return {
+          users:matches.slice(0,50).map(x=>x.entry),
+          nextCursor,
+          searchNote:query
+            ? `Searched usernames and email addresses across up to ${scannedPages*50} accounts. Includes accounts without completed profiles.`
+            : 'Showing the first page of all accounts, including accounts without completed profiles.'
+        };
       }
       if (action === 'details' && result.assignments && s.type === 'global') {
         const user = await auth.getUser(result.uid);

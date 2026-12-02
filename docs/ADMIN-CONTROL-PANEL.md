@@ -22,6 +22,14 @@ Sign in with email, open **Settings → Admin Control Panel**, choose a scope an
 
 For ordinary static inspection, run `python3 -m http.server 8001 --bind 127.0.0.1` from the checkout. This serves the unchanged live-project configuration and leaves admin features disabled; it is not the isolated demo. Existing live sign-in/discussion operations still target the original Firebase project, so use the emulator demo for administrative work.
 
+## Directory search update
+
+The directory search in `feature/admin-search-redesign` now has a live suggestion list. It ranks exact matches first, then username prefixes, email prefixes, display-name prefixes, and partial matches. The first eight matches appear in the suggestion popup; selecting one loads that account into the details and moderation context. Arrow keys move through suggestions, Enter selects, and Escape closes the list.
+
+In site-wide Developer scope, the backend searches Firebase Authentication accounts (including accounts without completed profiles) and matches username, email, display name, and UID. It scans up to ten pages of 50 accounts per search request, then sorts the matches by relevance. In community scope, the backend searches only members of that community and never returns private email addresses to community staff. It scans up to ten pages of 50 user profiles. The next-page control continues from the last scanned page. This is a bounded search, not an unlimited full-text index; accounts beyond the scan window may require a more specific query.
+
+The directory panel styling was refreshed with a dedicated search field, suggestion popup, clearer result count/scope, responsive account rows, and a scrollable administration dialog. Production admin remains disabled in `admin-config.js`; this change does not deploy Functions, Firestore rules, indexes, App Check, or GitHub Pages.
+
 ## Tests and evidence
 
 Stop the interactive demo before starting test emulators, then run from `functions`:
