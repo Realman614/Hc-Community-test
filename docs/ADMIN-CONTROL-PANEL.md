@@ -62,6 +62,7 @@ Existing collections are retained: `users`, `usernames`, each user's `membership
 | `communities/{communityId}/adminRoles/{uid}` | Community `leader` assignment; explicit `manageModerators` delegation |
 | `communities/{communityId}/moderators/{uid}` | Server-owned Community Moderator assignment; applies to every channel in that community |
 | `communities/{communityId}/moderatorBadges/{uid}` | Minimal public read-only badge marker; browser writes are denied |
+| `publicProfiles/{uid}` | Safe profile-card fields only: display name, username and HTTPS photo URL; no email, grade or class details |
 | `accountStatus/{uid}` | Suspension, revoked-session barrier, Auth-operation lock/outcome |
 | `communities/{communityId}/restrictions/{uid}` | Community ban/mute, reason, actor/time |
 | `communities/{communityId}/channelRoles/{channelId}/restrictions/{uid}` | Channel-specific mute, reason, actor/time |
@@ -81,8 +82,8 @@ Profile `role` and membership `role` labels grant **no administrative authority*
 | Profile/username/HTTPS picture management | Site-wide completed profiles | No | No | Existing profile setup |
 | Global and leader assignments | Yes | No | No | No |
 | Community moderator assignments | Yes | Assigned community, only with explicit delegation | No | No |
-| Post/reply removal, pin, lock | Exact selected community/channel | Assigned community's exact channel | All channels in assigned community pair | Existing own-post deletion |
-| Temporary mute | Selected community/channel | Assigned community/channel | Assigned channel only | No |
+| Post/reply removal, pin, lock | Exact selected community/channel | Any channel in assigned community | Any channel in assigned community | Existing own-post deletion |
+| Temporary mute | Selected community/channel | Any channel in assigned community | Any channel in assigned community | No |
 | Community ban/member removal | Selected community | Assigned community | No | Existing join/leave |
 | Suspension/restoration/reset email/session revocation | Site-wide | No | No | Existing own forgot-password flow |
 | Community/channel edit and report resolution | Selected community | Assigned community | No | Existing community creation and scoped reporting |
@@ -91,6 +92,14 @@ Profile `role` and membership `role` labels grant **no administrative authority*
 Staff must have active membership and no community ban. Leaders cannot sanction developers/leaders; moderators cannot sanction peers or higher authority. Staff cannot assign roles to themselves or sanction themselves. Revoking assignments works even after a member leaves, preventing old authority from returning on rejoin. Member removal revokes community leader/moderator assignments and cleans up legacy channel assignments. Owners cannot be removed by this operation; ownership transfer and channel deletion are intentionally excluded to preserve existing discussions.
 
 Mutes expire automatically, with a maximum duration of 30 days. They block new posts/replies. Community bans block participation and rejoining while preserving the existing shared school-feed reads. A ban can be lifted even after membership removal. Locks block new replies. Ordinary own-post deletion and like removal remain available. All moderated posts/replies are checked against the **stored parent post** and exact selected scope. Scope keys use unambiguous tuple encoding, including for IDs containing separators.
+
+## Profile cards and role badges
+
+Post and reply author names are clickable. The profile card shows the member's public display name and username, an optional HTTPS profile picture, and the trusted role badge relevant to the community being viewed: `DEV` or `MOD · COMMUNITY`. Developer and moderator name colors are presentation only; server-owned assignments remain the source of authority. Emails, grade, class and password information are not included in public profile cards.
+
+The `publicProfiles/{uid}` mirror is intentionally separate from the private `users/{uid}` record. Members can read only the safe public fields; owner writes must match their own private profile, and the browser cannot add role or email fields. The Admin SDK synchronizes the public mirror when a developer edits a profile. Older posts retain a safe author-name/username fallback if a public profile mirror has not yet been created.
+
+The profile-decoration shop and paid checkout are **not implemented yet**. No payment details are collected and no purchases are simulated. A real paid store needs an approved payment provider, school approval, refund handling and appropriate guardian/age safeguards before it should accept money.
 
 ## Backend and audit behavior
 
@@ -124,10 +133,10 @@ Production activation still requires your explicit approval:
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | Settings entry, mobile Settings button, panel/report modules and isolated panel stylesheet |
-| `style.css` | Initial panel/avatar styling and responsive Settings access; existing site design preserved |
-| `app.js` | Existing model/refresh hooks, trusted developer display, profile pictures, pin/lock UI and member report buttons |
-| `firebase-auth.js` | Removes browser role promotion; callable/App Check transport; emulators; account-switch protection; audited moderation; report availability and moderation-state loading |
+| `index.html` | Settings entry, mobile Settings button, public member profile dialog, panel/report modules and isolated panel stylesheet |
+| `style.css` | Existing scroll-scene layout/motion retained; remaining frosted backdrop blur removed from base UI |
+| `app.js` | Existing model/refresh hooks, trusted DEV/MOD badges, clickable profile cards, pin/lock UI and member report buttons |
+| `firebase-auth.js` | Removes browser role promotion; callable/App Check transport; emulators; account-switch protection; safe public-profile mirror reads/writes; trusted moderator badge reads |
 | `firebase-config.js` | Same original public Firebase configuration, separated for safe local-demo substitution |
 | `admin-config.js` | Public admin configuration, disabled for production by default |
 | `admin-panel.js` | Scope verification, directory/account views, profiles, roles, moderation, community/channel forms, reports, audit and confirmations |
@@ -135,7 +144,7 @@ Production activation still requires your explicit approval:
 | `reports.js` | Accessible member report dialog and authenticated submission |
 | `functions/index.js` | App Check callable, revoked-token verification and reset-email adapter |
 | `functions/policy.js` | Scope validation, permission matrix, hierarchy and founder/self protection |
-| `functions/service.js` | Transactional authorization, roles/restrictions, account actions, scoped content/reports, audit/idempotency and paging |
+| `functions/service.js` | Transactional authorization, community-wide moderator roles, directory ranking, profile mirror sync, restrictions, account actions, scoped content/reports, audit/idempotency and paging |
 | `functions/local-runtime.js` | Strict demo-only emulator checks; no production App Check bypass |
 | `functions/builtins.json` | Existing nine built-in communities' exact channel IDs |
 | `functions/package.json` | Backend/runtime dependencies and development/test commands |
@@ -148,7 +157,7 @@ Production activation still requires your explicit approval:
 | `functions/test/security.emulator.cjs` | Real rules/service security and ordinary-flow tests |
 | `functions/test/callable.integration.cjs` | Actual Auth/Functions/Firestore interaction and session/account actions |
 | `functions/test/browser.integration.cjs` | Real Chromium desktop/mobile workflows with the real callable and emulators |
-| `security/firestore.candidate.rules` | Undeployed rules candidate; no production rules changed |
+| `security/firestore.candidate.rules` | Undeployed rules candidate, including privacy-safe public profiles and read-only moderator badge markers; no production rules changed |
 | `firestore.indexes.json` | Chronological scoped-audit index definitions, not deployed |
 | `firebase.backend.json` | Explicit Node 22 backend configuration, not deployed |
 | `firebase.emulator.json` | Loopback-only demo emulators and candidate rules |
@@ -159,8 +168,10 @@ Production activation still requires your explicit approval:
 | `.node-version` | Node 24.19.0 development pin |
 | `.gitignore` | Excludes dependencies, local environment/credential files and emulator outputs |
 | `README.md` | Entry points for local demo, tests and reviewed rollout guide |
-| `docs/ADMIN-CONTROL-PANEL.md` | This data model, permission matrix, evidence, limitations and file-by-file guide |
+| `docs/ADMIN-CONTROL-PANEL.md` | This data model, permission matrix, profile-card privacy, evidence, limitations and file-by-file guide |
+| `site-theme.css` | Standard, Midnight and Soft theme palettes; solid non-glass surfaces; role badge and profile-card styling |
+| `.github/workflows/ci.yml` | Runs unit, Firestore/Auth/Functions emulator and Chromium tests; applies non-breaking dependency fixes and checks production dependency advisories |
 
-`about.html`, original images/icons, existing three tests, the original live public Firebase settings and the original repository are unchanged. Events/notifications/mentions still use their pre-existing demo data; Liquid Glass and general post-loading optimization were not rebuilt as part of this admin request.
+`about.html` was updated to share the theme palette and favicon; the original images/icons, original live public Firebase settings and original repository remain unchanged. Events/notifications/mentions still use their pre-existing demo data. The Apple Liquid Glass/frosted-panel treatment was removed from the test copy while the existing long-scroll motion/layout was preserved; general post-loading optimization remains future work.
 
 Backups are retained outside the checkout: verified complete-history bundles `Hc-Community-main.bundle` and `Hc-Community-before-admin.bundle`, plus `Hc-Community-test-before-continuation.tgz` preserving the prior working implementation. Cloud setup/startup instructions are saved separately; publishing a cloud snapshot does not deploy this website or Firebase backend.
