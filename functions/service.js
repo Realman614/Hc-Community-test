@@ -30,11 +30,11 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
   const plain = doc => doc.exists ? { id:doc.id, ...doc.data() } : null;
   const globalPath = uid => `globalRoles/${uid}`;
   const leaderPath = (uid,s) => `communities/${s.communityId}/adminRoles/${uid}`;
-  const modPath = (uid,s) => `communities/${s.communityId}/channelRoles/${s.channelId}/members/${uid}`;
+  const modPath = (uid,s) => `communities/${s.communityId}/moderators/${uid}`;
   async function roles(tx,uid,s) {
     const global = await tx.get(ref(globalPath(uid)));
     const leader = s.type !== 'global' ? await tx.get(ref(leaderPath(uid,s))) : null;
-    const mod = s.type === 'channel' ? await tx.get(ref(modPath(uid,s))) : null;
+    const mod = s.type !== 'global' ? await tx.get(ref(modPath(uid,s))) : null;
     const membership = s.type !== 'global' ? await tx.get(ref(`users/${uid}/memberships/${s.communityId}`)) : null;
     const restriction = s.type !== 'global' ? await tx.get(ref(`communities/${s.communityId}/restrictions/${uid}`)) : null;
     const eligible = membership?.exists === true && restriction?.data()?.banned !== true;
@@ -128,11 +128,18 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
       return {entries, nextCursor:page.size === 50 ? {id:last.id,seconds:last.data().timestamp.seconds,nanoseconds:last.data().timestamp.nanoseconds} : null};
     }
     if (action === 'roles') {
-      const path = s.type === 'global' ? 'globalRoles' : s.type === 'community' ? `communities/${s.communityId}/adminRoles` : `communities/${s.communityId}/channelRoles/${s.channelId}/members`;
-      let q = db.collection(path).orderBy(FieldPath.documentId()).limit(50);
-      if (data.cursor) q = q.startAfter(P.id(data.cursor));
-      const page = await tx.get(q);
-      return {assignments:page.docs.map(plain),nextCursor:page.size === 50 ? page.docs.at(-1).id : null};
+      if (s.type === 'global') {
+        let q = db.collection('globalRoles').orderBy(FieldPath.documentId()).limit(50);
+        if (data.cursor) q = q.startAfter(P.id(data.cursor));
+        const page = await tx.get(q);
+        return {assignments:page.docs.map(plain),nextCursor:page.size === 50 ? page.docs.at(-1).id : null};
+      }
+      P.check(s.type === 'community','Community role assignments are managed at community scope','invalid-argument');
+      const leaders = await tx.get(db.collection(`communities/${s.communityId}/adminRoles`).orderBy(FieldPath.documentId()).limit(100));
+      const moderators = await tx.get(db.collection(`communities/${s.communityId}/moderators`).orderBy(FieldPath.documentId()).limit(100));
+      const assignments = [...leaders.docs.map(plain),...moderators.docs.map(plain)]
+        .sort((a,b) => a.role.localeCompare(b.role) || a.id.localeCompare(b.id));
+      return {assignments,nextCursor:null};
     }
     if (action === 'reports') {
       P.check(s.type !== 'channel','Community scope required','invalid-argument');
@@ -245,11 +252,15 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
       const needTarget = () => P.check(target,'Target required','invalid-argument');
       if (['setRole','revokeRole'].includes(action)) {
         needTarget();
-        const path = s.type === 'global' ? globalPath(target) : s.type === 'community' ? leaderPath(target,s) : modPath(target,s);
-        if (s.type !== 'global' && action === 'setRole') await member(tx,target,s);
-        const role = s.type === 'global' ? 'developer' : s.type === 'community' ? 'leader' : 'moderator';
+        const role = s.type === 'global' ? 'developer' : payload.role || 'moderator';
+        P.check((s.type === 'global' && role === 'developer') || (s.type === 'community' && ['leader','moderator'].includes(role)),
+          'Choose Developer in site-wide scope or Leader/Community Moderator in community scope','invalid-argument');
+        if (role === 'leader') P.check(actor.developer,'Only the Developer can assign Community Leaders');
+        if (role === 'moderator') P.check(actor.developer || (actor.leader && actor.manageModerators),'A delegated Community Leader or Developer is required to assign moderators');
+        if (role !== 'developer' && action === 'setRole') await member(tx,target,s);
+        const path = role === 'developer' ? globalPath(target) : role === 'leader' ? leaderPath(target,s) : modPath(target,s);
         if (action === 'revokeRole') del(path);
-        else set(path,{role,manageModerators:s.type === 'community' && actor.developer && payload.manageModerators === true,assignedBy:actor.uid,assignedAt:stamp()},false);
+        else set(path,{role,manageModerators:role === 'leader' && actor.developer && payload.manageModerators === true,assignedBy:actor.uid,assignedAt:stamp()},false);
       } else if (action === 'updateProfile') {
         P.check(s.type === 'global','Profile management requires global scope','invalid-argument'); needTarget();
         const doc = await tx.get(ref(`users/${target}`)); P.check(doc.exists,'Profile not found','not-found');
@@ -283,7 +294,9 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
         P.check(stats.exists && stats.data().memberCount > 0,'Invalid membership statistics','failed-precondition');
         del(`users/${target}/memberships/${s.communityId}`); update(`communityStats/${s.communityId}`,{memberCount:stats.data().memberCount-1,updatedAt:stamp()});
         del(leaderPath(target,s));
-        for (const channel of community.channels || (builtins[s.communityId] || []).map(id => ({id}))) del(modPath(target,{...s,channelId:channel.id}));
+        del(modPath(target,s));
+        // Clean up legacy channel-specific assignments from the earlier prototype.
+        for (const channel of community.channels || (builtins[s.communityId] || []).map(id => ({id}))) del(`communities/${s.communityId}/channelRoles/${channel.id}/members/${target}`);
       } else if (['deletePost','deleteReply','pinPost','lockPost'].includes(action)) {
         if (['pinPost','lockPost'].includes(action)) P.check(typeof payload.enabled === 'boolean','Choose a boolean moderation state','invalid-argument');
         const postId = P.id(payload.postId), postRef = ref(`posts/${postId}`), post = await tx.get(postRef);
