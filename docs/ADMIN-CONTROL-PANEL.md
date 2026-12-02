@@ -38,17 +38,15 @@ Stop the interactive demo before starting test emulators, then run from `functio
 npm run test:all
 ```
 
-This currently defines **67 tests** across the suites:
+The latest GitHub Actions run on commit `27dd1c32` executed **66 tests and all 66 passed**:
 
-| Suite | Count | Evidence |
+| Suite | Passed | Evidence |
 | --- | ---: | --- |
-| Original regressions | 3 | Startup failure/retry, network guidance and community validation |
-| Policy, service and DOM tests | 27 | Hierarchy, self/founder protection, request replay, scoped controls, confirmation/cancellation, account-switch privacy, existing Settings/theme/post rendering, local-runtime guards |
+| Unit, policy, service, DOM and startup regressions | 31 | Hierarchy, self/founder protection, request replay, scoped controls, account-switch privacy, theme/post rendering, local-runtime guards, startup recovery and community validation |
 | Real Firestore emulator | 26 | Direct-write denials; ordinary signup, communities and discussion transactions; channel validation; bans/mutes/locks/suspension/revocation; scoped audit isolation, report privacy/rate limits and role revocation |
-| Real callable/Auth emulator | 7 | Token checks, immediate role changes, reports, reset-email requests, actual disabled-account state and revoked-session denial |
-| Chromium desktop/mobile | 4 | Account profile edit, pin/lock/audit through the panel, community-wide moderator scope and cross-community denial, member reporting and mobile access/layout |
+| Auth/Functions and Chromium integration | 9 | Token checks, immediate role changes, reports, reset-email requests, disabled-account state, revoked-session denial, desktop admin workflows, community-wide moderator scope and mobile reporting |
 
-The historical 60-test baseline passed together from fresh emulators on 2026-10-23. The current site-refresh branch adds 7 tests and changes moderator scope, theme loading, search ranking, and author badges. Those 67 tests have not yet been rerun on this branch; do not treat the historical pass as evidence for these new changes. JavaScript syntax, asset paths, static responses, module loading, original-checkout cleanliness and backup integrity were also checked. `npm audit --omit=dev` reports **zero production dependency vulnerabilities**. Development CLI/SDK tooling still has upstream advisories; full `npm audit` remains nonzero and is not represented as passing. Emulator ports stay on loopback.
+The historical 60-test baseline passed together from fresh emulators on 2026-10-23. The current site-refresh branch has now been exercised by GitHub Actions; the test steps passed on commit `27dd1c32`. **The workflow is not fully green:** its final `npm audit --omit=dev` step reports **9 dependency vulnerabilities (7 moderate and 2 critical)**, including advisories affecting `cross-spawn` and `websocket-driver`. Dependency remediation and a clean follow-up audit are still required. Do not interpret the passing test steps as a clean security audit. JavaScript syntax, asset paths, static responses, module loading, original-checkout cleanliness and backup integrity were also checked. Emulator ports stay on loopback.
 
 Individual commands: `npm test`, `npm run test:emulator`, `npm run test:integration`. Browser tests use `/usr/bin/chromium` when available, otherwise Playwright's installed Chromium; set `CHROMIUM_PATH` if needed. Install a browser with `npx playwright install chromium` where network policy permits. Browser tests never disable TLS verification: in this cloud environment they relay only official Firebase SDK modules through curl's verified system trust store because Chromium does not inherit the environment proxy CA. SDK contents are not mocked. Tests assert that browser traffic does not reference the production project.
 
