@@ -839,6 +839,35 @@ async function moderateFromLegacyUI(action, postId, replyId) {
     return window.HCAdmin.request({ action, scope: { type: "channel", communityId, channelId }, payload: { postId, ...(replyId ? {replyId} : {}) }, reason, requestId: crypto.randomUUID() });
 }
 
+const publicProfileCache = new Map();
+async function getPublicProfile(uid) {
+    if (typeof uid !== "string" || !uid) return null;
+    const cached = publicProfileCache.get(uid);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    try {
+        let profile;
+        if (auth.currentUser?.uid === uid && currentProfile) {
+            profile = currentProfile;
+        } else {
+            const snapshot = await getDoc(doc(db, "users", uid));
+            if (!snapshot.exists()) return null;
+            profile = snapshot.data();
+        }
+        const safeProfile = {
+            uid,
+            displayName: String(profile.realName || profile.displayName || ""),
+            username: String(profile.username || ""),
+            photoURL: typeof profile.photoURL === "string" ? profile.photoURL : "",
+            isDeveloper: uid === DEVELOPER_UID
+        };
+        publicProfileCache.set(uid,{value:safeProfile,expiresAt:Date.now()+60000});
+        return safeProfile;
+    } catch (error) {
+        console.warn("Could not load public profile", error);
+        return null;
+    }
+}
+
 const communityModeratorBadgeCache = new Map();
 async function getCommunityModeratorRole(uid, communityId) {
     if (typeof uid !== "string" || !uid || typeof communityId !== "string" || !communityId) return false;
@@ -879,12 +908,13 @@ window.HCFirebaseData = {
     reportsEnabled: () => adminConfig.enabled && !!auth.currentUser?.emailVerified,
     isDeveloper: () => isDeveloperIdentity() || trustedAdminContext?.developer === true,
     isDeveloperUid: uid => uid === DEVELOPER_UID,
-    getCommunityModeratorRole
+    getCommunityModeratorRole,
+    getPublicProfile
 };
 
 window.dispatchEvent(new Event("hc-firebase-ready"));
 
-window.addEventListener("hc-admin-updated", () => communityModeratorBadgeCache.clear());
+window.addEventListener("hc-admin-updated", () => { communityModeratorBadgeCache.clear(); publicProfileCache.clear(); });
 
 window.addEventListener("hc-retry-entry", async () => {
     const user = auth.currentUser;
