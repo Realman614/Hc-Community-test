@@ -30,6 +30,7 @@ jobs:
       - name: Apply available non-breaking security updates
         working-directory: functions
         run: |
+          npm install --package-lock-only --ignore-scripts
           npm audit fix || true
           npm audit fix --omit=dev || true
           npm ci --include=dev
