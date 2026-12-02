@@ -22,5 +22,8 @@
     "firebase-tools": "^15.34.1",
     "jsdom": "^26.1.0",
     "playwright": "^1.62.1"
+  },
+  "overrides": {
+    "rimraf": "6.1.4"
   }
 }
