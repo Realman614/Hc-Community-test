@@ -7,7 +7,7 @@ const AUTH_ACTIONS = new Set(['suspend','restore','revokeSessions','passwordRese
 const MUTATIONS = new Set(['setRole','revokeRole','updateProfile','mute','unmute','ban','unban','removeMember','deletePost','deleteReply','pinPost','lockPost','updateCommunity','saveChannel','resolveReport','submitReport',...AUTH_ACTIONS]);
 function directoryMatchRank(entry, query, includeEmail) {
   if (!query) return 0;
-  const q = query.toLowerCase();
+  const q = query.trim().toLowerCase();
   const fields = [
     [String(entry.username || '').toLowerCase(),0],
     [includeEmail ? String(entry.email || '').toLowerCase() : '',1],
@@ -15,11 +15,11 @@ function directoryMatchRank(entry, query, includeEmail) {
     [String(entry.uid || '').toLowerCase(),3]
   ];
   let best = Infinity;
-  for (const [value,weight] of fields) {
+  for (const [value,fieldRank] of fields) {
     if (!value) continue;
-    if (value === q) best = Math.min(best,weight*10);
-    else if (value.startsWith(q)) best = Math.min(best,weight*10+1);
-    else if (value.includes(q)) best = Math.min(best,weight*10+2);
+    if (value === q) best = Math.min(best,fieldRank);
+    else if (value.startsWith(q)) best = Math.min(best,10+fieldRank);
+    else if (value.includes(q)) best = Math.min(best,20+fieldRank);
   }
   return best;
 }
@@ -390,4 +390,4 @@ function createService({ db, auth, FieldValue: F, Timestamp: T, FieldPath, sendR
   }
   return {execute};
 }
-module.exports = {createService};
+module.exports = {createService,directoryMatchRank};
