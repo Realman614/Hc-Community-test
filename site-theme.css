@@ -100,3 +100,22 @@ body.about-page[data-hc-theme] .about-footer { color:var(--muted); border-color:
  body[data-hc-theme] .community-grid { gap:12px; }
  body[data-hc-theme] .community-card { min-height:220px; }
 }
+
+
+/* Role badges: clear, compact identity labels, never used as a source of permission. */
+.hc-author-line { display:flex; align-items:center; flex-wrap:wrap; gap:5px; min-width:0; }
+.hc-author-badges { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; min-width:0; }
+.hc-role-badge {
+ display:inline-flex; align-items:center; gap:4px; padding:2px 6px;
+ border:1px solid transparent; border-radius:6px; font-size:9px; font-weight:800;
+ line-height:1.45; letter-spacing:.25px; white-space:nowrap; vertical-align:middle;
+}
+.hc-role-badge--dev { color:#a13e3c; background:#fff0ef; border-color:#f2cfcd; }
+.hc-role-badge--mod { color:#17694f; background:#eaf7f0; border-color:#c6e8d5; }
+body[data-hc-theme="midnight"] .hc-role-badge--dev { color:#ffb4ae; background:#482c33; border-color:#70434b; }
+body[data-hc-theme="midnight"] .hc-role-badge--mod { color:#9fe2c2; background:#1d4037; border-color:#326452; }
+body[data-hc-theme="soft"] .hc-role-badge--dev { color:#9b4640; background:#faeeea; border-color:#ead0c8; }
+body[data-hc-theme="soft"] .hc-role-badge--mod { color:#386e59; background:#edf4ed; border-color:#d0dfd0; }
+.reply-item .hc-author-line { display:inline-flex; margin-right:8px; }
+.reply-item .hc-author-line > strong { display:inline; }
+.reply-item .hc-role-badge { font-size:8px; }
