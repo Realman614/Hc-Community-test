@@ -4478,7 +4478,7 @@ function applyDevicePreferences() {
 
     // Older builds stored the original dark theme as "default" or "apple".
     // In this test build, that preference upgrades to the clean Standard theme.
-    if (devicePreferences.theme === "default") {
+    if (devicePreferences.theme === "default" || devicePreferences.theme === "apple") {
         devicePreferences.theme =
             "standard";
     }
