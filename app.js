@@ -2937,13 +2937,14 @@ function createPostElement(
 
 
     const author =
-        document.createElement(
-            "strong"
-        );
+        document.createElement("strong");
+    author.textContent = post.author || "Member";
 
-    author.textContent =
-        post.author;
-
+    const roleBadges = document.createElement("span");
+    roleBadges.className = "hc-author-badges";
+    const authorLine = document.createElement("div");
+    authorLine.className = "hc-author-line";
+    authorLine.append(author, roleBadges);
 
     const meta =
         document.createElement(
@@ -2954,34 +2955,25 @@ function createPostElement(
         `${post.pinned ? "Pinned · " : ""}${post.locked ? "Locked · " : ""}${formatTime(post.timestamp)} · #${post.channelId}`;
 
 
-    authorInfo.appendChild(
-        author
-    );
+    authorInfo.append(authorLine, meta);
 
-    if (
-        window.HCFirebaseData?.isDeveloperUid?.(
-            post.authorId
-        )
-    ) {
-        const developerBadge =
-            document.createElement(
-                "span"
-            );
-
-        developerBadge.className =
-            "developer-badge inline-developer-badge";
-
-        developerBadge.textContent =
-            "DEV";
-
-        authorInfo.appendChild(
-            developerBadge
-        );
+    if (window.HCFirebaseData?.isDeveloperUid?.(post.authorId)) {
+        const developerBadge = document.createElement("span");
+        developerBadge.className = "developer-badge inline-developer-badge hc-role-badge hc-role-badge--dev";
+        developerBadge.textContent = "DEV";
+        developerBadge.title = "HC-Community Developer";
+        roleBadges.appendChild(developerBadge);
     }
-
-    authorInfo.appendChild(
-        meta
-    );
+    if (post.authorId && post.communityId) {
+        window.HCFirebaseData?.getCommunityModeratorRole?.(post.authorId, post.communityId).then(isModerator => {
+            if (!isModerator || !roleBadges.isConnected) return;
+            const moderatorBadge = document.createElement("span");
+            moderatorBadge.className = "hc-role-badge hc-role-badge--mod";
+            moderatorBadge.textContent = "MOD · " + (community?.name || post.communityId).toUpperCase();
+            moderatorBadge.title = "Moderator of " + (community?.name || post.communityId) + " — all channels";
+            roleBadges.appendChild(moderatorBadge);
+        });
+    }
 
 
     header.appendChild(
@@ -3169,14 +3161,13 @@ function createPostElement(
                 "reply-item";
 
 
-            const replyAuthor =
-                document.createElement(
-                    "strong"
-                );
-
-            replyAuthor.textContent =
-                reply.author;
-
+            const replyAuthor = document.createElement("strong");
+            replyAuthor.textContent = reply.author || "Member";
+            const replyBadges = document.createElement("span");
+            replyBadges.className = "hc-author-badges";
+            const replyAuthorLine = document.createElement("div");
+            replyAuthorLine.className = "hc-author-line";
+            replyAuthorLine.append(replyAuthor, replyBadges);
 
             const replyTime =
                 document.createElement(
@@ -3198,13 +3189,26 @@ function createPostElement(
                 reply.content;
 
 
-            replyItem.appendChild(
-                replyAuthor
-            );
+            replyItem.appendChild(replyAuthorLine);
+            replyItem.appendChild(replyTime);
 
-            replyItem.appendChild(
-                replyTime
-            );
+            if (window.HCFirebaseData?.isDeveloperUid?.(reply.authorId)) {
+                const developerBadge = document.createElement("span");
+                developerBadge.className = "hc-role-badge hc-role-badge--dev";
+                developerBadge.textContent = "DEV";
+                developerBadge.title = "HC-Community Developer";
+                replyBadges.appendChild(developerBadge);
+            }
+            if (reply.authorId && post.communityId) {
+                window.HCFirebaseData?.getCommunityModeratorRole?.(reply.authorId, post.communityId).then(isModerator => {
+                    if (!isModerator || !replyBadges.isConnected) return;
+                    const moderatorBadge = document.createElement("span");
+                    moderatorBadge.className = "hc-role-badge hc-role-badge--mod";
+                    moderatorBadge.textContent = "MOD · " + (getCommunity(post.communityId)?.name || post.communityId).toUpperCase();
+                    moderatorBadge.title = "Moderator of " + (getCommunity(post.communityId)?.name || post.communityId) + " — all channels";
+                    replyBadges.appendChild(moderatorBadge);
+                });
+            }
 
             replyItem.appendChild(
                 replyContent
@@ -3220,26 +3224,7 @@ function createPostElement(
             }
 
 
-            if (
-                window.HCFirebaseData?.isDeveloperUid?.(
-                    reply.authorId
-                )
-            ) {
-                const replyDeveloperBadge =
-                    document.createElement(
-                        "span"
-                    );
 
-                replyDeveloperBadge.className =
-                    "developer-badge reply-developer-badge";
-
-                replyDeveloperBadge.textContent =
-                    "DEV";
-
-                replyItem.appendChild(
-                    replyDeveloperBadge
-                );
-            }
 
             if (
                 window.HCFirebaseData?.isDeveloper?.()
